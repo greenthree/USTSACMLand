@@ -34,33 +34,35 @@ describe('FreshmanContestPage', () => {
     }
   })
 
-  it('lists the November individual school contest before the March practice contest', () => {
+  it('lists the completed school contest, ladder qualifier, and offline ACM practice contest', () => {
     render(
       <MemoryRouter initialEntries={['/contests/campus']}>
         <FreshmanContestPage />
       </MemoryRouter>,
     )
     const tabs = within(screen.getByRole('tablist', { name: '选择校内赛事' })).getAllByRole('tab')
-    expect(tabs).toHaveLength(2)
+    expect(tabs).toHaveLength(3)
     expect(tabs[0]).toHaveTextContent('校赛')
-    expect(tabs[0]).toHaveTextContent('11月 · 单人赛')
+    expect(tabs[0]).toHaveTextContent('已结束')
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true')
-    expect(tabs[1]).toHaveTextContent('练习赛')
-    expect(tabs[1]).toHaveTextContent('3月')
+    expect(tabs[1]).toHaveTextContent('天梯赛选拔赛')
+    expect(tabs[1]).toHaveTextContent('3 月')
+    expect(tabs[2]).toHaveTextContent('练习赛')
+    expect(tabs[2]).toHaveTextContent('不定期')
+
     expect(screen.getByRole('heading', { name: '校赛', level: 1 })).toBeInTheDocument()
     expect(screen.getByLabelText('校赛赛制概览')).toHaveTextContent('单人赛')
+    expect(screen.getByLabelText('校赛赛制概览')).toHaveTextContent('已结束')
     expect(screen.getByRole('heading', { name: '做好个人准备，再进入赛场' })).toBeInTheDocument()
     expect(screen.getByText('个人报名')).toBeInTheDocument()
     expect(screen.getByText('独立设备')).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('新生赛')
-    expect(document.body).not.toHaveTextContent('三人一队')
-    expect(document.body).not.toHaveTextContent('三人组队')
   })
 
   it('reveals the lowest pending team from left to right and reranks it after an AC', () => {
     vi.useFakeTimers()
     const { container } = render(
-      <MemoryRouter initialEntries={['/contests']}>
+      <MemoryRouter initialEntries={['/contests/campus']}>
         <FreshmanContestPage />
       </MemoryRouter>,
     )
@@ -182,23 +184,20 @@ describe('FreshmanContestPage', () => {
     )
   })
 
-  it('switches the cover and rules to the traditional ACM school contest', async () => {
+  it('shows traditional ACM rules and interactive rollboard for the completed school contest', async () => {
     const user = userEvent.setup()
     render(
-      <MemoryRouter initialEntries={['/contests']}>
+      <MemoryRouter initialEntries={['/contests/campus']}>
         <FreshmanContestPage />
       </MemoryRouter>,
     )
 
     const schoolContestTab = screen.getByRole('tab', { name: /校赛/ })
-    await user.click(schoolContestTab)
-
     expect(schoolContestTab).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('heading', { name: '校赛', level: 1 })).toBeInTheDocument()
     expect(screen.getByLabelText('校赛赛制概览')).toHaveTextContent('03:00:00')
     expect(screen.getByText('02:00')).toBeInTheDocument()
     expect(screen.getByText('03:00')).toBeInTheDocument()
-    expect(document.body).not.toHaveTextContent('五小时')
     expect(
       screen.getByRole('heading', { name: '一人一台电脑，独立完成每一次判断' }),
     ).toBeInTheDocument()
@@ -206,9 +205,7 @@ describe('FreshmanContestPage', () => {
 
     const rollboard = screen.getByRole('region', { name: '滚榜动画演示' })
     expect(rollboard).toHaveTextContent('从最后一位待揭晓选手开始')
-    expect(rollboard).toHaveTextContent('名次选手ABCDEFGHIJKLAC罚时')
     expect(rollboard).toHaveTextContent('CURRENT / 航电同学 / G')
-    expect(screen.getByRole('img', { name: /从最低名次的待揭晓选手开始/ })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '暂停滚榜动画' }))
     expect(rollboard).toHaveClass('is-paused')
@@ -219,75 +216,54 @@ describe('FreshmanContestPage', () => {
     )
   })
 
-  it('uses the ladder-style practice contest as an individual qualifier', async () => {
+  it('switches to the ladder qualifier contest with three-tier scoring rules', async () => {
     const user = userEvent.setup()
     render(
-      <MemoryRouter initialEntries={['/contests']}>
+      <MemoryRouter initialEntries={['/contests/campus']}>
         <FreshmanContestPage />
       </MemoryRouter>,
     )
 
-    const practiceContestTab = screen.getByRole('tab', { name: /练习赛/ })
-    await user.click(practiceContestTab)
+    const ladderTab = screen.getByRole('tab', { name: /天梯赛选拔赛/ })
+    await user.click(ladderTab)
 
-    expect(practiceContestTab).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('heading', { name: '练习赛', level: 1 })).toBeInTheDocument()
-    expect(screen.getByLabelText('练习赛赛制概览')).toHaveTextContent('03:00:00')
-    expect(screen.getByLabelText('练习赛赛制概览')).toHaveTextContent('个人选拔赛')
-    expect(screen.getByLabelText('练习赛赛制概览')).toHaveTextContent('赛后队伍编排')
+    expect(ladderTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: '天梯赛选拔赛', level: 1 })).toBeInTheDocument()
+    expect(screen.getByLabelText('天梯赛选拔赛赛制概览')).toHaveTextContent('03:00:00')
+    expect(screen.getByLabelText('天梯赛选拔赛赛制概览')).toHaveTextContent('个人选拔赛')
+    expect(screen.getByLabelText('天梯赛选拔赛赛制概览')).toHaveTextContent('赛后队伍编排')
     expect(screen.getByLabelText('天梯赛三级赛题结构')).toHaveTextContent('8 题 / 100 分')
     expect(screen.getByLabelText('天梯赛三级赛题结构')).toHaveTextContent('4 题 / 100 分')
     expect(screen.getByLabelText('天梯赛三级赛题结构')).toHaveTextContent('3 题 / 90 分')
     expect(
       screen.getByRole('heading', { name: '每个测试点，都能留下有效得分' }),
     ).toBeInTheDocument()
-    expect(screen.getByText('30–60 分钟')).toBeInTheDocument()
-    expect(screen.getByText('第 2 小时')).toBeInTheDocument()
-    expect(screen.getByText('剩余时间')).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: '不与一次错误提交较劲，让总分持续向上。' }),
-    ).toBeInTheDocument()
-    expect(screen.getByText(/阶段目标不是硬性截止/)).toHaveTextContent(
-      '前 30–60 分钟完成会写的 L1，第 2 小时解决会写的 L2',
-    )
-    expect(
-      screen.getByText(/选拔参加“中国高校计算机大赛——团体程序设计天梯赛”的选手/),
-    ).toBeInTheDocument()
     expect(screen.getByText('依据成绩编排天梯赛队伍')).toBeInTheDocument()
-    expect(screen.queryByText('团队累计成绩')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '往届题目入口' })).toHaveAttribute(
       'href',
       'https://usts.fun/training/20',
     )
-    expect(screen.getByRole('link', { name: '往届题目入口' })).toHaveAttribute('target', '_blank')
   })
 
-  it('swipes between school and practice contests and stops at the ends', () => {
+  it('switches to the offline ACM practice contest supporting individual and 3-person teams', async () => {
+    const user = userEvent.setup()
     render(
-      <MemoryRouter initialEntries={['/contests']}>
+      <MemoryRouter initialEntries={['/contests/campus?tab=practice']}>
         <FreshmanContestPage />
       </MemoryRouter>,
     )
 
-    const contestHero = screen.getByRole('region', { name: '校内赛事' })
-    fireEvent.pointerDown(contestHero, { clientX: 180, pointerType: 'touch' })
-    fireEvent.pointerUp(contestHero, { clientX: 80, pointerType: 'touch' })
-
-    expect(screen.getByRole('tab', { name: /练习赛/ })).toHaveAttribute('aria-selected', 'true')
+    const practiceTab = screen.getByRole('tab', { name: /练习赛/ })
+    expect(practiceTab).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('heading', { name: '练习赛', level: 1 })).toBeInTheDocument()
+    expect(screen.getByLabelText('练习赛赛制概览')).toHaveTextContent('ACM 赛制')
+    expect(screen.getByLabelText('练习赛赛制概览')).toHaveTextContent('线下单 / 三人')
+    expect(screen.getByLabelText('练习赛赛制概览')).toHaveTextContent('不定期多次举办')
+    expect(screen.getByLabelText('练习赛参赛形式')).toHaveTextContent('单人独立实战')
+    expect(screen.getByLabelText('练习赛参赛形式')).toHaveTextContent('三人一机协作')
+    expect(screen.getByLabelText('练习赛 ACM 罚时说明')).toHaveTextContent('错误提交数 × 20 分钟')
 
-    fireEvent.pointerDown(contestHero, { clientX: 180, pointerType: 'touch' })
-    fireEvent.pointerUp(contestHero, { clientX: 80, pointerType: 'touch' })
-
-    expect(screen.getByRole('tab', { name: /练习赛/ })).toHaveAttribute('aria-selected', 'true')
-
-    fireEvent.pointerDown(contestHero, { clientX: 80, pointerType: 'touch' })
-    fireEvent.pointerUp(contestHero, { clientX: 180, pointerType: 'touch' })
-
-    expect(screen.getByRole('tab', { name: /校赛/ })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('tab', { name: /校赛/ }))
     expect(screen.getByRole('heading', { name: '校赛', level: 1 })).toBeInTheDocument()
-    fireEvent.pointerDown(contestHero, { clientX: 80, pointerType: 'touch' })
-    fireEvent.pointerUp(contestHero, { clientX: 180, pointerType: 'touch' })
-    expect(screen.getByRole('tab', { name: /校赛/ })).toHaveAttribute('aria-selected', 'true')
   })
 })

@@ -33,7 +33,7 @@ const contestItems = [
   {
     to: '/contests/campus',
     label: '校内比赛',
-    description: '校赛（11月）、练习赛（3月）',
+    description: '校赛（已结束）、天梯赛选拔赛、练习赛',
     icon: Building2,
   },
   { to: '/contests/online', label: '线上比赛', description: '近期公开赛与倒计时', icon: Globe2 },
@@ -50,6 +50,7 @@ export function AppShell() {
   const { user, signOut } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
+  const isHome = location.pathname === '/'
   const learningActive = learningItems.some(
     (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
   )
@@ -117,7 +118,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="site-shell">
+    <div className={isHome ? 'site-shell site-shell--home' : 'site-shell'}>
       <a className="skip-link" href="#main-content">
         跳转到主要内容
       </a>

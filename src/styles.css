@@ -8,30 +8,30 @@
     'Segoe UI',
     'Microsoft YaHei',
     sans-serif;
-  color: #17211b;
-  background: #f4f7f5;
+  color: #111418;
+  background: #f5f6f8;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --ink: #17211b;
-  --muted: #5f6b64;
-  --faint: #65716a;
-  --line: #dce3df;
-  --line-strong: #c8d2cc;
+  --ink: #111418;
+  --muted: #525b66;
+  --faint: #626c78;
+  --line: #dce1e7;
+  --line-strong: #c7cfd8;
   --surface: #ffffff;
-  --surface-muted: #f4f7f5;
-  --surface-soft: #f8faf8;
-  --nav: #0b1912;
-  --nav-accent: #b7dc3d;
-  --green: #16794b;
-  --green-dark: #0f5b37;
-  --green-soft: #e7f4ec;
+  --surface-muted: #f5f6f8;
+  --surface-soft: #f9fafb;
+  --nav: #0b0c0e;
+  --nav-accent: #64b99b;
+  --green: #1e7a5d;
+  --green-dark: #145943;
+  --green-soft: #e6f4ee;
   --red: #bd3d32;
   --red-soft: #fbecea;
   --gold: #b87912;
   --gold-soft: #fbf1d8;
   --blue: #2f68a2;
   --blue-soft: #e9f1fa;
-  --shadow: 0 8px 30px rgba(23, 33, 27, 0.07);
+  --shadow: 0 8px 30px rgba(11, 12, 14, 0.08);
   --site-hero-height: clamp(655px, calc(100svh - 104px), 810px);
 }
 
@@ -42,7 +42,7 @@
 
 html {
   min-width: 320px;
-  background: #f4f7f5;
+  background: #f5f6f8;
 }
 
 body {
@@ -149,12 +149,55 @@ button:focus-visible {
   position: sticky;
   top: 0;
   z-index: 40;
-  height: 72px;
-  background: rgba(11, 25, 18, 0.92);
+  height: 68px;
+  background: rgba(11, 12, 14, 0.86);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  color: #fff;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #eceef2;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.085);
+}
+
+.site-shell--home {
+  background: #0b0c0e;
+}
+
+.site-shell--home .site-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  background: rgba(11, 12, 14, 0.76);
+}
+
+.site-shell--home .brand-logo {
+  width: 34px;
+}
+
+.site-shell--home .brand-copy strong {
+  font-size: 14px;
+}
+
+.site-shell--home .brand-copy small {
+  color: #9ba3b1;
+}
+
+.site-shell--home .site-footer {
+  position: relative;
+  z-index: 24;
+  width: 100%;
+  padding: 0 max(24px, calc((100% - 1440px) / 2));
+  background: #0b0c0e;
+  color: #9ba3b1;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.site-shell--home .site-footer a {
+  color: #eceef2;
+}
+
+.site-shell--home .site-footer a:hover {
+  color: #64b99b;
 }
 
 .site-header-inner {
@@ -231,7 +274,7 @@ button:focus-visible {
   height: 2.5px;
   border-radius: 2px;
   background: var(--nav-accent);
-  box-shadow: 0 0 8px rgba(183, 220, 61, 0.4);
+  box-shadow: 0 0 8px rgba(100, 185, 155, 0.42);
   transform: scaleX(0);
   transform-origin: center;
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -3759,7 +3802,16 @@ fieldset.form-section {
 
 @media (max-width: 680px) {
   .site-header {
-    height: 64px;
+    height: 60px;
+  }
+
+  .site-shell--home .site-header {
+    height: 56px;
+  }
+
+  .site-shell--home .primary-nav {
+    top: 56px;
+    max-height: calc(100vh - 56px);
   }
 
   .site-header-inner,
@@ -4692,218 +4744,14 @@ fieldset.form-section {
   }
 }
 
-/* Homepage editorial system responsive refinements. */
-/* Homepage palette bridge: keep the editorial composition, share site-wide colors. */
-.home-page {
-  --home-dark: var(--nav);
-  --home-dark-soft: #102119;
-  --home-paper: var(--surface-muted);
-  --home-paper-alt: #eef2f0;
-  --home-structural: var(--green);
-  --home-accent: var(--nav-accent);
-  background: var(--home-paper);
-}
-
-.home-hero {
-  color: #f4f7f5;
-  background: var(--home-dark);
-  border-bottom-color: var(--home-accent);
-}
-
-.home-hero-kicker-mark,
-.home-primary-action {
-  color: var(--nav);
-  background: var(--home-accent);
-}
-
-.home-primary-action {
-  border-color: var(--home-accent);
-}
-
-.home-primary-action:hover {
-  background: #c9ed50;
-}
-
-.home-hero-statement em,
-.home-hero-instrument-head span:last-child,
-.home-hero-instrument-grid svg,
-.home-hero-index span:first-child {
-  color: var(--home-accent);
-}
-
-.home-hero-lead {
-  border-left-color: var(--home-structural);
-}
-
-.home-hero-instrument {
-  box-shadow: 18px 18px 0 rgb(22 121 75 / 18%);
-}
-
-.home-hero-art-scan {
-  background: var(--home-structural);
-  box-shadow: 0 0 12px rgb(22 121 75 / 70%);
-}
-
-.home-hero-art::before,
-.home-hero-art::after {
-  border-color: var(--home-accent);
-}
-
-.home-section {
-  background: var(--home-paper);
-  border-bottom-color: var(--line-strong);
-}
-
-.home-section-heading {
-  border-top-color: var(--home-structural);
-}
-
-.home-section-index,
-.acm-capability-list article > svg,
-.home-vision-list article > svg,
-.home-sync-schedule > svg,
-.home-sync-schedule dt {
-  color: var(--home-structural);
-}
-
-.acm-ai-note > svg {
-  color: var(--home-structural);
-}
-
-.acm-capability-list article::after,
-.home-open-contests-platforms > a::after,
-.home-join-events article::before {
-  background: var(--home-accent);
-}
-
-.home-competition-section {
-  background: var(--home-paper-alt);
-  border-bottom-color: var(--line-strong);
-}
-
-.home-competition-section .home-section-heading,
-.home-competition-list {
-  border-top-color: var(--home-structural);
-}
-
-.home-competition-section .home-section-index,
-.home-competition-note strong,
-.home-competition-type {
-  color: var(--green-dark);
-}
-
-.home-competition-section .home-section-meta {
-  color: #596159;
-}
-
-.home-competition-note {
-  border-left-color: var(--home-structural);
-}
-
-.home-competition-list article::before {
-  background: var(--home-structural);
-}
-
-.home-competition-type {
-  border-color: rgb(15 91 55 / 30%);
-}
-
-.home-join-month {
-  color: var(--home-structural);
-}
-
-.home-open-contests-panel,
-.home-platform-context {
-  border-top-color: var(--home-structural);
-}
-
-.home-vision-section,
-.home-join-section {
-  background: var(--home-paper-alt);
-}
-
-.home-section-link,
-.home-primary-action-light {
-  /* color 不是冗余：.home-primary-action-light 同时带 .home-primary-action，
-     会被上方桥接规则的 color: var(--nav) 覆盖，这里必须重申白字 */
-  color: #fff;
-  background: var(--green-dark);
-  border-color: var(--green-dark);
-}
-
-/* 实心按钮 hover 必须始终有「面」：action band 底色就是 --green-soft，
-   旧 hover 用同色会让按钮融进背景；改用与 hero 主 CTA 同语言的 accent 底 + 深字 */
-.home-section-link:hover,
-.home-primary-action-light:hover {
-  color: var(--nav);
-  background: var(--nav-accent);
-  border-color: var(--nav-accent);
-}
-
-.home-join-note {
-  color: var(--green-dark);
-  background: var(--green-soft);
-  border-color: #b8d9c7;
-  border-left-color: var(--home-structural);
-}
-
-.home-action-band {
-  color: var(--ink);
-  background: var(--green-soft);
-  border-bottom-color: #b8d9c7;
-}
-
-.home-action-band::after {
-  color: rgb(15 91 55 / 7%);
-}
-
-.home-action-band > div > p {
-  color: var(--green-dark);
-}
-
-.home-action-band h2 {
-  color: var(--ink);
-}
-
-/* Keep the lower homepage modules on the same cool-green surface system. */
-.home-page .acm-ai-note {
-  background: var(--green-soft);
-  border-color: var(--line-strong);
-  border-left-color: var(--home-structural);
-}
-
-.home-page .home-vision-list article > span,
-.home-page .home-vision-list article > a {
-  color: var(--green-dark);
-  border-color: #9bc3ad;
-}
-
-.home-page .home-vision-list article > a:hover {
-  color: #fff;
-  background: var(--green-dark);
-  border-color: var(--green-dark);
-}
-
-.home-page .home-sync-schedule {
-  border-top-color: var(--home-accent);
-}
-
-.home-page .home-join-events article::before {
-  border-color: var(--home-paper-alt);
-  outline-color: var(--home-structural);
-}
-
-.home-page .home-join-events .home-join-target {
-  color: var(--green-dark);
-}
-
-/* Auth left rail: an editorial field note that carries the homepage language into the entry flow. */
+/* Auth left rail: Obsidian Zinc & AC Verdigris architectural panel matching the homepage. */
 .auth-context {
   position: relative;
   overflow: hidden;
   isolation: isolate;
   place-items: center;
-  background: radial-gradient(circle at 82% 20%, rgb(183 220 61 / 9%), transparent 25%), var(--nav);
+  background:
+    radial-gradient(circle at 82% 20%, rgb(100 185 155 / 12%), transparent 28%), var(--nav);
 }
 
 .auth-context::before,
@@ -4918,7 +4766,7 @@ fieldset.form-section {
   inset: 10% -18% auto auto;
   width: 58vw;
   height: 58vw;
-  border: 1px solid rgb(183 220 61 / 18%);
+  border: 1px solid rgb(100 185 155 / 18%);
   border-radius: 50%;
   transform: rotate(-24deg);
 }
@@ -4928,8 +4776,8 @@ fieldset.form-section {
   bottom: 12%;
   width: 46%;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgb(183 220 61 / 55%), transparent);
-  box-shadow: 0 22px 0 rgb(183 220 61 / 11%);
+  background: linear-gradient(90deg, transparent, rgb(100 185 155 / 55%), transparent);
+  box-shadow: 0 22px 0 rgb(100 185 155 / 11%);
 }
 
 .auth-context-grid {
@@ -4938,8 +4786,8 @@ fieldset.form-section {
   inset: 0;
   opacity: 0.55;
   background-image:
-    linear-gradient(rgb(244 247 245 / 5%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(244 247 245 / 5%) 1px, transparent 1px);
+    linear-gradient(rgb(236 238 242 / 5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(236 238 242 / 5%) 1px, transparent 1px);
   background-size: 72px 72px;
   mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 70%) 65%, transparent 100%);
   pointer-events: none;
@@ -4948,7 +4796,7 @@ fieldset.form-section {
 .auth-context-orbit {
   position: absolute;
   z-index: -1;
-  border: 1px solid rgb(244 247 245 / 14%);
+  border: 1px solid rgb(236 238 242 / 14%);
   border-radius: 50%;
   pointer-events: none;
 }
@@ -4960,8 +4808,8 @@ fieldset.form-section {
   height: 16px;
   border-color: var(--nav-accent);
   box-shadow:
-    0 0 0 8px rgb(183 220 61 / 8%),
-    0 0 0 18px rgb(183 220 61 / 5%);
+    0 0 0 8px rgb(100 185 155 / 10%),
+    0 0 0 18px rgb(100 185 155 / 6%);
 }
 
 .auth-context-orbit--two {
@@ -5073,11 +4921,11 @@ fieldset.form-section {
 
 .auth-context-manifesto strong {
   display: block;
-  color: #f4f7f5;
-  font-family: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', serif;
-  font-size: clamp(36px, 4.8vw, 60px);
-  line-height: 0.98;
-  letter-spacing: -0.045em;
+  color: #eceef2;
+  font-family: inherit;
+  font-size: clamp(34px, 4.4vw, 54px);
+  font-weight: 800;
+  line-height: 1.08;
 }
 
 .auth-context-manifesto em {
@@ -5126,7 +4974,7 @@ fieldset.form-section {
   margin-left: 4px;
   border-radius: 50%;
   background: var(--nav-accent);
-  box-shadow: 0 0 0 5px rgb(183 220 61 / 11%);
+  box-shadow: 0 0 0 5px rgb(100 185 155 / 14%);
 }
 
 .auth-context-rail span:not(.auth-context-rail-dot) {
@@ -5155,20 +5003,7 @@ fieldset.form-section {
 .auth-context-footer-line {
   flex: 1;
   height: 1px;
-  background: rgb(244 247 245 / 16%);
-}
-
-/* Keep homepage auxiliary labels readable against their shared surfaces. */
-.home-page .home-hero-index > span:not(:first-child) {
-  color: #aebbb4;
-}
-
-.home-page .acm-capability-list article > span,
-.home-page .home-open-contests-platforms > a > span:first-child,
-.home-page .home-open-contests-platforms > a > small,
-.home-page .home-platform-list span,
-.home-page .home-platform-list small {
-  color: #596159;
+  background: rgb(236 238 242 / 16%);
 }
 
 @media (max-width: 720px) {
@@ -5223,57 +5058,6 @@ fieldset.form-section {
   .auth-context-footer {
     display: none;
   }
-}
-
-/* 判题滚动条：首屏与正文之间的共享装饰性跑马灯 */
-.verdict-ticker {
-  overflow: hidden;
-  padding: 9px 0;
-  background: var(--nav);
-  border-bottom: 1px solid rgb(246 243 233 / 14%);
-  color: #adb5ad;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
-  letter-spacing: 0.3em;
-  white-space: nowrap;
-}
-
-.verdict-ticker-inner {
-  display: inline-block;
-  animation: verdict-ticker-slide 36s linear infinite;
-}
-
-/* 与 hero 扫描线同一节能口径：滚出视口后暂停跑马灯 */
-.verdict-ticker.is-offscreen .verdict-ticker-inner {
-  animation-play-state: paused;
-}
-
-@keyframes verdict-ticker-slide {
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-.verdict-ticker .verdict-ac {
-  color: var(--nav-accent);
-  font-weight: 700;
-}
-
-.verdict-ticker .verdict-wa {
-  color: #f1b934;
-}
-
-/* 累计通过题数旁的小气球 */
-/* 设计约束：若未来给 .home-balloon（hero SVG 气球组）添加任何 CSS transform，必须同时声明
-   transform-box: fill-box 与显式 transform-origin；单独添加 transform-box 会被 transform-origin
-   包裹属性 transform，偏移物理模拟的旋转中心（实测约 4.7px @ 6.5°）。 */
-.home-data-summary .home-balloon-dot {
-  display: inline-block;
-  width: 9px;
-  height: 11px;
-  margin: 0 6px 0 5px;
-  border-radius: 50% 50% 48% 48%;
-  background: #d43d2a;
 }
 
 /* 骨架屏组件样式 */

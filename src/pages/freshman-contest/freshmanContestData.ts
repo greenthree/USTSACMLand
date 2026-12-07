@@ -1,5 +1,19 @@
-export type ContestKind = 'school' | 'practice'
-export const practiceTimeline = [
+export type ContestKind = 'school' | 'ladder' | 'practice'
+
+export interface ContestTimelineItem {
+  time: string
+  title: string
+  detail: string
+}
+
+export const schoolTimeline: ContestTimelineItem[] = [
+  { time: '00:00', title: '比赛开始', detail: '选手独立读题，快速建立题目优先级。' },
+  { time: '02:00', title: '榜单封停', detail: '最后一小时不再公开其他选手的新结果。' },
+  { time: '03:00', title: '比赛结束', detail: '停止提交，裁判确认所有有效评测结果。' },
+  { time: '赛后', title: '滚榜揭晓', detail: '从封榜前名次开始逐位揭晓，形成最终排名。' },
+]
+
+export const ladderTimeline: ContestTimelineItem[] = [
   { time: '00:00', title: '快速浏览', detail: '浏览三个梯级，先判断会写的题和可争取的测试点。' },
   {
     time: '30–60 分钟',
@@ -14,11 +28,27 @@ export const practiceTimeline = [
   },
 ]
 
-export const schoolTimeline = [
-  { time: '00:00', title: '比赛开始', detail: '选手独立读题，快速建立题目优先级。' },
-  { time: '02:00', title: '榜单封停', detail: '最后一小时不再公开其他选手的新结果。' },
-  { time: '03:00', title: '比赛结束', detail: '停止提交，裁判确认所有有效评测结果。' },
-  { time: '赛后', title: '滚榜揭晓', detail: '从封榜前名次开始逐位揭晓，形成最终排名。' },
+export const practiceTimeline: ContestTimelineItem[] = [
+  {
+    time: '赛前通知',
+    title: '确认场次与形式',
+    detail: '通过 USTS算法小白交流群（QQ 721375856）公布具体时间、机房地点以及单人或三人组队形式。',
+  },
+  {
+    time: '线下入场',
+    title: '热身与环境检查',
+    detail: '提前到达线下机房完成签到、账号登录与编译环境测试，三人赛提前明确读题与分工。',
+  },
+  {
+    time: '正式开赛',
+    title: 'ACM 赛制实战',
+    detail: '限时完成整套题目，按通过题数与总罚时实时排名，训练审题、实现与止损决策。',
+  },
+  {
+    time: '赛后复盘',
+    title: '题解交流与补题',
+    detail: '围绕卡题点与关键模型展开现场讲题，赛后及时补题，将每一次实战转化为稳定提升。',
+  },
 ]
 
 export type RollboardProblemState = 'ac' | 'wa' | 'pending' | 'empty'
