@@ -133,14 +133,26 @@ describe('HomePage', () => {
       '/contests/campus',
     )
     const campusEvents = document.querySelectorAll('.home-join-events article')
-    expect(campusEvents).toHaveLength(2)
-    expect(campusEvents[0]).toHaveTextContent('11 月')
+    expect(campusEvents).toHaveLength(3)
+    expect(campusEvents[0]).toHaveTextContent('11 月 · 已结束')
     expect(campusEvents[0]).toHaveTextContent('校赛')
     expect(campusEvents[0]).toHaveTextContent('单人赛')
     expect(campusEvents[1]).toHaveTextContent('03 月')
-    expect(campusEvents[1]).toHaveTextContent('练习赛')
-    expect(screen.getByRole('heading', { name: '练习赛' })).toBeInTheDocument()
+    expect(campusEvents[1]).toHaveTextContent('天梯赛选拔赛')
+    expect(campusEvents[2]).toHaveTextContent('不定期 · 多次')
+    expect(campusEvents[2]).toHaveTextContent('练习赛')
+    expect(campusEvents[2]).toHaveTextContent('线下单 / 三人')
     expect(screen.getByRole('heading', { name: '校赛' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '天梯赛选拔赛' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '练习赛' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看选拔赛' })).toHaveAttribute(
+      'href',
+      '/contests/campus?tab=ladder',
+    )
+    expect(screen.getByRole('link', { name: '查看练习赛' })).toHaveAttribute(
+      'href',
+      '/contests/campus?tab=practice',
+    )
     expect(screen.getByLabelText('USTS算法小白交流群')).toHaveTextContent('721375856')
     expect(screen.getByText(/每场比赛中表现优异的选手，都有机会加入集训队/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '创建成员账号' })).toHaveAttribute('href', '/register')

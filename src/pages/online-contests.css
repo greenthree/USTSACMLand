@@ -1,16 +1,4 @@
 .online-contests-page {
-  --ink: #17211b;
-  --muted: #5f6b64;
-  --faint: #65716a;
-  --line: #dce3df;
-  --line-strong: #c8d2cc;
-  --surface: #ffffff;
-  --surface-muted: #f4f7f5;
-  --surface-soft: #f8faf8;
-  --green: #16794b;
-  --green-dark: #0f5b37;
-  --green-soft: #e7f4ec;
-  --gold-soft: #fbf1d8;
   width: 100%;
   max-width: none;
   min-height: 100%;

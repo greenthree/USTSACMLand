@@ -612,7 +612,8 @@ export class HomeCinematicStage {
     if (this.reducedMotion) return
     const targetFrac = ACT_RANGES[idx][2]
     const maxS = this.getMaxScroll()
-    window.scrollTo({ top: Math.round(targetFrac * maxS), behavior: 'smooth' })
+    this.targetP = targetFrac
+    window.scrollTo(0, Math.round(targetFrac * maxS))
   }
 
   public launchACBalloon(acIndex: number) {

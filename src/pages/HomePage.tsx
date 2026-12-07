@@ -713,7 +713,7 @@ export function HomePage() {
           <div className="home-section-heading home-act6-heading stagger d1">
             <p className="home-eyebrow">06 / 加入我们</p>
             <span className="home-section-meta" aria-hidden="true">
-              SELECT / 2 ROUNDS
+              CAMPUS / 3 TRACKS
             </span>
             <h2 id="join-title" className="home-act-title">
               在比赛中找到下一段训练
@@ -732,24 +732,38 @@ export function HomePage() {
                 </div>
                 <h3 className="home-card-title">{qqGroupName}</h3>
                 <p className="home-card-desc">
-                  QQ 群 {qqGroupNumber}。获取训练安排、校内赛通知与算法入门答疑。
+                  QQ 群 {qqGroupNumber}
+                  。获取训练安排、校内赛通知与算法入门答疑。每场比赛中表现优异的选手，都有机会加入集训队。
                 </p>
               </div>
-              <div className="home-qq-strip">
-                <span className="home-qq-num">{qqGroupNumber}</span>
-                <button type="button" className="home-mini-btn" onClick={() => void handleCopyQQ()}>
-                  {copiedQQ ? (
-                    <>
-                      <Check size={13} aria-hidden="true" />
-                      <span>已复制</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={13} aria-hidden="true" />
-                      <span>复制群号</span>
-                    </>
-                  )}
-                </button>
+              <div className="home-qq-stack">
+                <div className="home-qq-strip">
+                  <span className="home-qq-num">{qqGroupNumber}</span>
+                  <button
+                    type="button"
+                    className="home-mini-btn"
+                    onClick={() => void handleCopyQQ()}
+                  >
+                    {copiedQQ ? (
+                      <>
+                        <Check size={13} aria-hidden="true" />
+                        <span>已复制</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} aria-hidden="true" />
+                        <span>复制群号</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <Link
+                  className="home-mini-btn home-mini-btn--primary"
+                  to={user ? '/account' : '/register'}
+                >
+                  <span>{user ? '管理我的资料' : '创建成员账号'}</span>
+                  <ArrowRight size={13} aria-hidden="true" />
+                </Link>
               </div>
             </aside>
 
@@ -757,12 +771,12 @@ export function HomePage() {
               <article className="home-card home-dock-col home-interactive stagger d2">
                 <div>
                   <div className="home-card-kicker">
-                    <span>11 月</span>
-                    <span>面向所有人 · 单人赛</span>
+                    <span>11 月 · 已结束</span>
+                    <span>单人赛 · ACM</span>
                   </div>
                   <h3 className="home-card-title">校赛</h3>
                   <p className="home-card-desc">
-                    独立完成算法题目，选拔集训队成员与后续 JSCPC 参赛选手。
+                    本年度已结束。独立完成算法题目，选拔集训队成员与后续 JSCPC 参赛选手。
                   </p>
                 </div>
                 <div className="home-dock-actions">
@@ -779,17 +793,33 @@ export function HomePage() {
                     <span>03 月</span>
                     <span>面向所有人 · 个人作答</span>
                   </div>
-                  <h3 className="home-card-title">练习赛</h3>
+                  <h3 className="home-card-title">天梯赛选拔赛</h3>
                   <p className="home-card-desc">
-                    依据比赛成绩选拔并编排代表学校参加天梯赛的队伍。每场比赛中表现优异的选手，都有机会加入集训队。
+                    模拟天梯赛三级结构，依据比赛成绩选拔并编排代表学校参加天梯赛的队伍。
                   </p>
                 </div>
                 <div className="home-dock-actions">
-                  <Link
-                    className="home-mini-btn home-mini-btn--primary"
-                    to={user ? '/account' : '/register'}
-                  >
-                    <span>{user ? '管理我的资料' : '创建成员账号'}</span>
+                  <Link className="home-mini-btn" to="/contests/campus?tab=ladder">
+                    <span>查看选拔赛</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </Link>
+                </div>
+              </article>
+
+              <article className="home-card home-dock-col home-interactive stagger d4">
+                <div>
+                  <div className="home-card-kicker">
+                    <span>不定期 · 多次</span>
+                    <span>线下单 / 三人 · ACM</span>
+                  </div>
+                  <h3 className="home-card-title">练习赛</h3>
+                  <p className="home-card-desc">
+                    标准 ACM 赛制线下实战，按场次采用单人或三人形式，贯穿学期不定期多次举办。
+                  </p>
+                </div>
+                <div className="home-dock-actions">
+                  <Link className="home-mini-btn" to="/contests/campus?tab=practice">
+                    <span>查看练习赛</span>
                     <ArrowRight size={13} aria-hidden="true" />
                   </Link>
                 </div>
