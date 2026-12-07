@@ -9,7 +9,7 @@
   --contest-green-dark: var(--green-dark);
   --contest-accent: var(--nav-accent);
   --contest-gold: #f1b934;
-  --contest-practice-accent: #b7dc3d;
+  --contest-practice-accent: #64b99b;
   --contest-school-accent: #d8a62d;
   --contest-red: #ca3e31;
   --contest-hero-height: var(--site-hero-height);
@@ -98,7 +98,7 @@
 
 .campus-contest-slide--practice::before {
   content: '15';
-  color: rgb(183 220 61 / 5%);
+  color: rgb(100 185 155 / 6%);
 }
 
 .campus-contest-slide--school {
@@ -107,7 +107,7 @@
 
 .campus-contest-slide--school::before {
   content: '03';
-  color: rgb(183 220 61 / 5%);
+  color: rgb(100 185 155 / 6%);
 }
 
 .campus-contest-hero-corner {
@@ -1573,7 +1573,7 @@
   flex: 0 0 7px;
   background: var(--contest-accent);
   border-radius: 50%;
-  box-shadow: 0 0 0 3px rgb(183 220 61 / 14%);
+  box-shadow: 0 0 0 3px rgb(100 185 155 / 16%);
   animation: school-rollboard-pulse 1.6s ease-in-out infinite;
 }
 
@@ -1591,7 +1591,7 @@
 
 @keyframes school-rollboard-pulse {
   50% {
-    box-shadow: 0 0 0 6px rgb(183 220 61 / 4%);
+    box-shadow: 0 0 0 6px rgb(100 185 155 / 6%);
   }
 }
 
@@ -1873,7 +1873,7 @@
 
   .freshman-contest-scoreboard {
     padding: 20px;
-    box-shadow: 10px 10px 0 rgb(183 220 61 / 10%);
+    box-shadow: 10px 10px 0 rgb(100 185 155 / 12%);
   }
 
   .freshman-contest-clock {

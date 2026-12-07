@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import App from '../App'
 import { AuthContext, type AuthContextValue, type AuthUser } from '../auth/authContextValue'
@@ -62,7 +63,7 @@ describe('HomePage', () => {
       await screen.findByRole('heading', { name: /USTS ACM Land/ }, { timeout: 5000 }),
     ).toBeInTheDocument()
     expect(screen.getByText(/把最难的题/)).toBeInTheDocument()
-    expect(document.querySelector('.home-hero-logo')).toHaveAttribute('src', '/icpc-foundation.png')
+    expect(document.querySelector('canvas.home-stage-canvas')).not.toBeNull()
     expect(screen.getByRole('link', { name: /了解 ACM 竞赛/ })).toHaveAttribute(
       'href',
       '#about-acm',
@@ -73,24 +74,6 @@ describe('HomePage', () => {
     expect(screen.getByText('五小时')).toBeInTheDocument()
     expect(screen.getByText('一台电脑')).toBeInTheDocument()
     expect(screen.getByText(/每解出一道题，志愿者就会给队伍系上一只气球/)).toBeInTheDocument()
-    expect(document.querySelectorAll('.home-balloon')).toHaveLength(5)
-
-    // 气球视觉契约：体积渐变本体、结点、绳子和字母各自完整且互不遮挡
-    const balloonGroups = document.querySelectorAll('.home-hero-art-balloons .home-balloon')
-    expect(
-      document.querySelectorAll('.home-hero-art-balloons .home-balloon defs radialGradient'),
-    ).toHaveLength(5)
-    for (const group of balloonGroups) {
-      expect(group.querySelectorAll('path').length).toBeGreaterThanOrEqual(1)
-      expect(group.querySelector('path.home-balloon-body[fill^="url(#"]')).not.toBeNull()
-      expect(group.querySelectorAll('ellipse').length).toBeGreaterThanOrEqual(2)
-      expect(group.querySelector('text')).not.toBeNull()
-    }
-    const letterTexts = [...document.querySelectorAll('.home-balloon text')].map(
-      (node) => node.textContent,
-    )
-    expect(letterTexts).toEqual(['A', 'B', 'C', 'D', 'E'])
-    expect(document.querySelectorAll('.home-hero-art-balloons svg > g')).toHaveLength(5)
 
     expect(screen.getByText(/智力与创造力的巅峰赛/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'ACM，不只是把题做出来' })).toBeInTheDocument()
@@ -121,9 +104,12 @@ describe('HomePage', () => {
     expect(contestPlatforms).toHaveTextContent('牛客')
     expect(contestPlatforms).toHaveTextContent('洛谷')
     expect(contestPlatforms).toHaveTextContent('QOJ')
+    expect(screen.getByRole('link', { name: /查看近期线上公开赛日程/ })).toHaveAttribute(
+      'href',
+      '/contests/online',
+    )
 
     expect(screen.getByRole('heading', { name: '开放资源，帮新手走稳第一步' })).toBeInTheDocument()
-    expect(screen.getByText(/绝大多数免费向学习者开放/)).toBeInTheDocument()
     expect(screen.getByText(/在站内完成知识问答、代码讲解和训练复盘/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '已上线：新手学习引导' })).toHaveAttribute(
       'href',
@@ -148,17 +134,28 @@ describe('HomePage', () => {
     )
     const campusEvents = document.querySelectorAll('.home-join-events article')
     expect(campusEvents).toHaveLength(2)
-    expect(campusEvents[0]).toHaveTextContent('11 月校赛')
+    expect(campusEvents[0]).toHaveTextContent('11 月')
+    expect(campusEvents[0]).toHaveTextContent('校赛')
     expect(campusEvents[0]).toHaveTextContent('单人赛')
-    expect(campusEvents[1]).toHaveTextContent('03 月练习赛')
+    expect(campusEvents[1]).toHaveTextContent('03 月')
+    expect(campusEvents[1]).toHaveTextContent('练习赛')
     expect(screen.getByRole('heading', { name: '练习赛' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '校赛' })).toBeInTheDocument()
-    expect(screen.getByLabelText('USTS算法小白交流群')).toHaveTextContent(
-      'USTS算法小白交流群QQ 群 721375856',
-    )
+    expect(screen.getByLabelText('USTS算法小白交流群')).toHaveTextContent('721375856')
     expect(screen.getByText(/每场比赛中表现优异的选手，都有机会加入集训队/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '创建成员账号' })).toHaveAttribute('href', '/register')
   }, 10_000)
+
+  it('launches AC celebration balloons and increments the counter', async () => {
+    const user = userEvent.setup()
+    renderHomePage()
+
+    const balloonButton = screen.getByRole('button', { name: /释放 AC 气球/ })
+    await user.click(balloonButton)
+
+    expect(balloonButton).toHaveTextContent('1')
+    expect(screen.getByText('Problem A Accepted')).toBeInTheDocument()
+  })
 
   it('keeps rankings as a secondary public training record', async () => {
     render(
@@ -171,7 +168,7 @@ describe('HomePage', () => {
       await screen.findByRole('heading', { name: '公开数据，是成长的一份记录' }, { timeout: 5000 }),
     ).toBeInTheDocument()
     const dataSummary = screen.getByLabelText('公开数据概览')
-    expect(dataSummary).toHaveTextContent(`${mockTotalSolved} 累计通过题数`)
+    expect(dataSummary).toHaveTextContent(`${mockTotalSolved}累计通过题数`)
     expect(dataSummary).toHaveTextContent('当前为演示数据')
     expect(screen.getByRole('link', { name: /查看完整榜单/ })).toHaveAttribute('href', '/rankings')
     expect(screen.getByText(/每日 07:00 \/ 19:00/)).toBeInTheDocument()

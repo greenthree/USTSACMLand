@@ -50,6 +50,7 @@ export function AppShell() {
   const { user, signOut } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
+  const isHome = location.pathname === '/'
   const learningActive = learningItems.some(
     (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
   )
@@ -117,7 +118,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="site-shell">
+    <div className={isHome ? 'site-shell site-shell--home' : 'site-shell'}>
       <a className="skip-link" href="#main-content">
         跳转到主要内容
       </a>
