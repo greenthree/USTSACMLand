@@ -36,7 +36,7 @@ const [
   nowcoderPracticeHtml,
   nowcoderRatingPayload,
   xcpcScript,
-  luoguRecordPage,
+  luoguPracticePage,
   qojPayload,
 ] = await Promise.all([
   readJsonFixture('codeforces-user-info.json'),
@@ -46,7 +46,7 @@ const [
   readFixture('nowcoder-practice-rated.html'),
   readJsonFixture('nowcoder-rating-history.json'),
   readFixture('xcpc-elo-data.txt'),
-  readJsonFixture('luogu-record-page.json'),
+  readJsonFixture('luogu-practice-page.json'),
   readJsonFixture('qoj-firecrawl-accepted.json'),
 ])
 
@@ -141,15 +141,14 @@ const cases: ContractCase[] = [
     platform: 'luogu',
     adapter: createLuoguAdapter({
       transport: {
-        fetchRecordPage: () => Promise.resolve(luoguRecordPage),
+        fetchPracticePage: () => Promise.resolve(luoguPracticePage),
       },
-      maxPages: 1,
       now: () => new Date('2026-07-14T00:00:00.000Z'),
     }),
     accountId: '123456',
     expectedAccountId: '123456',
     metrics: { currentRating: null, maxRating: null, solvedCount: 2 },
-    sourceVersion: 'luogu-firecrawl-lentille-pb-v6',
+    sourceVersion: 'luogu-firecrawl-practice-pb-v7',
     sourceUpdatedAt: null,
     invalidAccountId: 'not-a-uid',
   },

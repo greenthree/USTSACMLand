@@ -1,0 +1,17 @@
+{
+  "template": "user.show",
+  "data": {
+    "privacy": false,
+    "user": {
+      "uid": 123456,
+      "passedProblemCount": 5
+    },
+    "passed": [
+      { "type": "P", "difficulty": 1, "pid": "P1000" },
+      { "type": "B", "difficulty": 1, "pid": "B2000" },
+      { "type": "P", "difficulty": 0, "pid": "p1000" },
+      { "type": "CF", "difficulty": 3, "pid": "CF1000A" },
+      { "type": "AT", "difficulty": 4, "pid": "AT_arc001_a" }
+    ]
+  }
+}
