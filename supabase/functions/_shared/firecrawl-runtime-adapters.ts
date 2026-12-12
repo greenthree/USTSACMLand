@@ -26,8 +26,6 @@ export interface FirecrawlRuntimeAdapterDependencies {
   qojProviderFactory?: typeof createFirecrawlQojProvider
   nowcoderPrimary?: NowcoderMetricsProvider
   nowcoderProviderFactory?: typeof createFirecrawlNowcoderProvider
-  luoguCookie?: string | null
-  luoguCsrfToken?: string | null
   luoguTransportFactory?: typeof createFirecrawlLuoguTransport
 }
 
@@ -128,46 +126,27 @@ export function createRuntimeLuoguAdapter(
   client: SupabaseClient,
   dependencies: FirecrawlRuntimeAdapterDependencies = {},
 ): PlatformAdapter {
-  // Every actual scrape, including a rebuilt page, has its own one-shot claim.
-  // A failed request stops the attempt; selecting again must never retry it.
-  let requestNumber = 0
+  // Each Luogu sync makes a single public practice-page scrape with its own
+  // one-shot claim; failures stop immediately and never select a replacement Key.
   return createLuoguAdapter({
-    maxPages: Number(Deno.env.get('LUOGU_MAX_PAGES') ?? 100),
-    pageDelayMs: 300,
     transport: {
-      async fetchRecordPage(accountId, page, signal) {
-        const cookie =
-          dependencies.luoguCookie === undefined
-            ? Deno.env.get('LUOGU_COOKIE')?.trim()
-            : dependencies.luoguCookie?.trim()
-        const csrf =
-          dependencies.luoguCsrfToken === undefined
-            ? Deno.env.get('LUOGU_CSRF_TOKEN')?.trim()
-            : dependencies.luoguCsrfToken?.trim()
-        if (!cookie || !csrf) {
-          throw new HttpError('Luogu authentication is not configured', 'not_configured', false)
-        }
+      async fetchPracticePage(accountId, signal) {
         signal?.throwIfAborted()
-        const operationId = dependencies.operationId
-          ? `${dependencies.operationId}:request:${++requestNumber}`
-          : null
         const key = await (dependencies.selectKey ?? selectFirecrawlRuntimeKey)(
           client,
           'luogu',
-          operationId,
+          dependencies.operationId ?? null,
         )
         if (!key) throw missingRuntimeKey('luogu')
         const transport = (dependencies.luoguTransportFactory ?? createFirecrawlLuoguTransport)(
           key.apiKey,
-          cookie,
-          csrf,
           key.apiUrl,
         )
         return (dependencies.observeOperation ?? observeFirecrawlOperation)(
           client,
           key,
           'luogu',
-          () => transport.fetchRecordPage(accountId, page, signal),
+          () => transport.fetchPracticePage(accountId, signal),
         )
       },
     },

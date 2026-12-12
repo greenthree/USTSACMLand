@@ -59,7 +59,7 @@ describe('PrivacyPage', () => {
     expect(thirdPartySection).toHaveTextContent('只有服务端会把 QQ 号发送给腾讯 QQ 头像接口')
     expect(thirdPartySection).toHaveTextContent('私有存储中保留规范化 WebP 头像和不可逆来源摘要')
     expect(thirdPartySection).toHaveTextContent(
-      '目标 UID 和专用服务账号的 Cookie/CSRF 发送给 Firecrawl',
+      '洛谷查询仅向 Firecrawl 发送目标 UID 的公开练习页地址，不发送洛谷 Cookie/CSRF',
     )
     expect(thirdPartySection).toHaveTextContent('关闭页面缓存不代表供应商零保留')
   })
@@ -68,7 +68,7 @@ describe('PrivacyPage', () => {
     render(<PrivacyPage />)
     await screen.findByRole('heading', { name: '推荐计划' })
 
-    expect(screen.getByText('更新日期：2026 年 10 月 19 日')).toBeInTheDocument()
+    expect(screen.getByText('更新日期：2026 年 12 月 12 日')).toBeInTheDocument()
   })
 
   it('documents the target-free personal data export boundary', async () => {

@@ -1,6 +1,6 @@
 # ADR 0009：洛谷通过 Firecrawl 获取认证记录页
 
-- 状态：初版已发布并完成单成员验收；逐请求轮换修订已完成本地验证，尚未发布
+- 状态：初版及逐请求轮换修订已发布；18 请求 / 7 Key 的单成员跨页验收成功，全体自然日更待观察
 - 日期：2026-10-19
 
 ## 背景
@@ -34,3 +34,12 @@ QOJ 不随此设计更换获取方式或轮换凭据。其现有错误只能定�
 - 新 migration 只扩展 purpose 和 claim 约束，保持 RPC 签名、权限和旧 QOJ/牛客调用兼容；不会触发业务同步或修改成员统计。
 - 负责人已在本次会话批准 migration、`sync-member`、`sync-stats`（额度检查/单成员过滤）、隐私文案发布，以及一次受控洛谷 smoke；实际执行结果以发布证据为准。QOJ 不在本次烟测范围，不使用平台批量范围冒充单成员烟测。
 - 回滚只恢复兼容旧函数源码，保留新增 Schema 和现有统计；不回写 migration、不清空增量状态。旧生产基线仍无法恢复洛谷，回滚只恢复此前失败保留行为。
+
+## 2026-12-12 修订：单次公开练习页抓取（替代分页 `/record/list`）
+
+- **背景**：生产实测 35+ 页的 30 天全量校准在串行 `/record/list` 下需 ~185s，超过 `sync-stats.yml` 的 `140s` curl 超时与 Edge Function ~150s 硬超时，导致 worker 被强杀、15 分钟后回收为 `timeout` 并重头重试，每次运行白消耗 ~54 次 Firecrawl 额度且阻断后续成员同步。
+- **调查核实**：实测公开练习页 `/user/<uid>/practice` 的 `script#lentille-context`（`template: "user.show"`）单次完整返回 `data.passed`（4,809 题公开用户无截断，完整包含 `P`/`B` 题库及 `difficulty: 0` 灰题）；未在练习页显示的仅限私有/团队题（`T*`/`U*`，本就不计入）及开启“完全隐私保护”的账号（该设置同样在 `/record/list` 匿名化，无法查询）。
+- **修订决策**：
+  1. 洛谷获取层改为单次 Firecrawl `/v2/scrape` 请求公开页面 `https://www.luogu.com.cn/user/<uid>/practice`（`maxAge: 0`、`storeInCache: false`、`proxy: basic`），不再发送 `LUOGU_COOKIE` / `LUOGU_CSRF_TOKEN`，不再分页扫描 `/record/list` 或执行 30 天全量重扫。
+  2. 严格校验 `template === "user.show"`、URL 路径、响应中的 `user.uid`、`passedProblemCount` 与 `data.passed`；仅保留 `P`/`B` 前缀去重（`luogu-firecrawl-practice-pb-v7`）；若 `data.privacy === true` 或 `passed` 为空但 `passedProblemCount > 0` 则失败关闭并保留旧题数。
+  3. 复用既有 Key 池最久未使用轮换（每次同步 1 个 `luogu:<job>:<attempt>:<account>` claim）和既有 `commit_luogu_sync_result` 原子提交（`boundary_record_id`/`boundary_submit_time`/`total_records` 写 `null`，继续持久化去重 `problem_ids` 与 `last_full_sync_at`），无需数据库 migration。
