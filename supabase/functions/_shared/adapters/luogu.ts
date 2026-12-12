@@ -51,6 +51,7 @@ export interface LuoguAdapterOptions {
   transport?: LuoguTransport | null
   maxPages?: number
   pageDelayMs?: number
+  pageConcurrency?: number
   now?: () => Date
 }
 
@@ -78,9 +79,24 @@ const ORIGIN = 'https://www.luogu.com.cn'
 const DEFAULT_MAX_PAGES = 100
 const MAX_MAX_PAGES = 1_000
 const DEFAULT_PAGE_DELAY_MS = 300
+export const DEFAULT_LUOGU_PAGE_CONCURRENCY = 5
+const MAX_PAGE_CONCURRENCY = 10
 const FULL_SYNC_INTERVAL_MS = 30 * 24 * 60 * 60 * 1_000
 const MAX_STATE_PROBLEMS = 100_000
 const COUNTED_PROBLEM_PID = /^[PB]/i
+
+export const LUOGU_PEER_ABORT_NAME = 'LuoguPeerAbortError'
+
+export class LuoguPeerAbortError extends Error {
+  constructor() {
+    super('Luogu page fetch cancelled after a sibling page failed')
+    this.name = LUOGU_PEER_ABORT_NAME
+  }
+}
+
+export function isLuoguPeerAbort(error: unknown): boolean {
+  return error instanceof Error && error.name === LUOGU_PEER_ABORT_NAME
+}
 
 function challengePage(body: string): boolean {
   return (
@@ -437,6 +453,22 @@ function resolveMaxPages(configured: number | undefined, useEnvironment: boolean
   return maxPages
 }
 
+function resolvePageConcurrency(configured: number | undefined, useEnvironment: boolean): number {
+  const raw =
+    configured ??
+    (useEnvironment ? environmentValue('LUOGU_PAGE_CONCURRENCY') : undefined) ??
+    DEFAULT_LUOGU_PAGE_CONCURRENCY
+  const concurrency = typeof raw === 'number' ? raw : Number(raw)
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > MAX_PAGE_CONCURRENCY) {
+    throw new HttpError(
+      `LUOGU_PAGE_CONCURRENCY must be an integer between 1 and ${MAX_PAGE_CONCURRENCY}`,
+      'not_configured',
+      false,
+    )
+  }
+  return concurrency
+}
+
 function waitForNextPage(delayMs: number, signal?: AbortSignal): Promise<void> {
   if (delayMs <= 0) return Promise.resolve()
   return new Promise((resolve, reject) => {
@@ -531,12 +563,85 @@ function parseSyncState(value: unknown, accountId: string): LuoguSyncState | nul
   }
 }
 
+async function fetchPageBatch(
+  transport: LuoguTransport,
+  accountId: string,
+  startPage: number,
+  endPage: number,
+  concurrency: number,
+  signal?: AbortSignal,
+): Promise<LuoguRecordPage[]> {
+  const count = endPage - startPage + 1
+  if (count === 1) {
+    return [parseLuoguRecordPage(await transport.fetchRecordPage(accountId, startPage, signal))]
+  }
+
+  const results = new Array<LuoguRecordPage>(count)
+  const waveController = new AbortController()
+  const onParentAbort = () => waveController.abort(signal?.reason)
+  if (signal?.aborted) {
+    waveController.abort(signal.reason)
+  } else {
+    signal?.addEventListener('abort', onParentAbort, { once: true })
+  }
+
+  let nextIndex = 0
+  const failureState: { first: { index: number; error: unknown } | null } = { first: null }
+
+  const worker = async () => {
+    while (true) {
+      if (waveController.signal.aborted) return
+      const index = nextIndex
+      if (index >= count) return
+      nextIndex += 1
+      const pageNumber = startPage + index
+      try {
+        const payload = await transport.fetchRecordPage(
+          accountId,
+          pageNumber,
+          waveController.signal,
+        )
+        results[index] = parseLuoguRecordPage(payload)
+      } catch (error) {
+        if (
+          isLuoguPeerAbort(error) ||
+          (waveController.signal.aborted &&
+            isLuoguPeerAbort(waveController.signal.reason) &&
+            !signal?.aborted)
+        ) {
+          return
+        }
+        if (failureState.first === null || index < failureState.first.index) {
+          failureState.first = { index, error }
+        }
+        if (!waveController.signal.aborted) {
+          waveController.abort(new LuoguPeerAbortError())
+        }
+        return
+      }
+    }
+  }
+
+  try {
+    const workerCount = Math.min(concurrency, count)
+    await Promise.allSettled(Array.from({ length: workerCount }, () => worker()))
+  } finally {
+    signal?.removeEventListener('abort', onParentAbort)
+  }
+
+  if (failureState.first !== null) throw failureState.first.error
+  if (signal?.aborted) throw signal.reason
+  return results
+}
+
 async function scanRecordHistory(
   transport: LuoguTransport,
   accountId: string,
   boundaryRecordId: string | null,
   maxPages: number,
   pageDelayMs: number,
+  pageConcurrency: number,
+  previousTotalRecords: number | null = null,
   signal?: AbortSignal,
 ): Promise<ScanResult> {
   const records: LuoguAcceptedRecord[] = []
@@ -547,11 +652,9 @@ async function scanRecordHistory(
   let boundaryIndex: number | null = null
   let complete = false
   let previousSubmitTime = Number.POSITIVE_INFINITY
+  let pageSize = 0
 
-  for (let page = 1; page <= maxPages; page += 1) {
-    const recordPage = parseLuoguRecordPage(
-      await transport.fetchRecordPage(accountId, page, signal),
-    )
+  const appendPage = (recordPage: LuoguRecordPage): boolean => {
     pagesRead += 1
 
     if (recordPage.totalRecords !== null) {
@@ -575,6 +678,7 @@ async function scanRecordHistory(
     }
 
     recordsRead += recordPage.recordCount
+    if (recordPage.recordCount > pageSize) pageSize = recordPage.recordCount
     if (expectedTotal !== null && recordsRead > expectedTotal) {
       throw new HttpError('Luogu returned more records than its total', 'schema_changed', false)
     }
@@ -585,7 +689,7 @@ async function scanRecordHistory(
       )
       if (localBoundaryIndex >= 0) {
         boundaryIndex = pageOffset + localBoundaryIndex
-        break
+        return true
       }
     }
 
@@ -598,14 +702,52 @@ async function scanRecordHistory(
         )
       }
       complete = true
-      break
+      return true
     }
     if (expectedTotal !== null && recordsRead === expectedTotal) {
       complete = true
-      break
+      return true
+    }
+    return false
+  }
+
+  let nextPage = 1
+  while (nextPage <= maxPages) {
+    let batchCount = 1
+    if (nextPage > 1 && pageConcurrency > 1 && expectedTotal !== null && pageSize > 0) {
+      if (boundaryRecordId === null) {
+        const remainingRecords = Math.max(0, expectedTotal - recordsRead)
+        batchCount = Math.max(1, Math.ceil(remainingRecords / pageSize))
+      } else if (previousTotalRecords !== null) {
+        const expectedNewRecords = expectedTotal - previousTotalRecords
+        if (expectedNewRecords > recordsRead) {
+          batchCount = Math.min(
+            pageConcurrency,
+            Math.max(1, Math.floor((expectedNewRecords - recordsRead) / pageSize)),
+          )
+        }
+      }
     }
 
-    if (page < maxPages) await waitForNextPage(pageDelayMs, signal)
+    const endPage = Math.min(maxPages, nextPage + batchCount - 1)
+    const batch = await fetchPageBatch(
+      transport,
+      accountId,
+      nextPage,
+      endPage,
+      pageConcurrency,
+      signal,
+    )
+    let done = false
+    for (const recordPage of batch) {
+      if (appendPage(recordPage)) {
+        done = true
+        break
+      }
+    }
+    if (done) break
+    nextPage = endPage + 1
+    if (nextPage <= maxPages) await waitForNextPage(pageDelayMs, signal)
   }
 
   if (boundaryIndex === null && !complete) {
@@ -655,6 +797,7 @@ async function synchronizeAcceptedProblems(
   previousStateValue: unknown,
   maxPages: number,
   pageDelayMs: number,
+  pageConcurrency: number,
   fetchedAt: string,
   signal?: AbortSignal,
 ): Promise<SyncMetrics> {
@@ -664,7 +807,16 @@ async function synchronizeAcceptedProblems(
     previousState !== null && Date.parse(fetchedAt) - previousFullSyncAt >= FULL_SYNC_INTERVAL_MS
 
   if (!previousState || previousState.boundaryRecordId === null || requiresPeriodicFullSync) {
-    const scan = await scanRecordHistory(transport, accountId, null, maxPages, pageDelayMs, signal)
+    const scan = await scanRecordHistory(
+      transport,
+      accountId,
+      null,
+      maxPages,
+      pageDelayMs,
+      pageConcurrency,
+      null,
+      signal,
+    )
     const problemIds = countedProblemIds(scan.records)
     return {
       solvedCount: problemIds.size,
@@ -684,6 +836,8 @@ async function synchronizeAcceptedProblems(
     previousState.boundaryRecordId,
     maxPages,
     pageDelayMs,
+    pageConcurrency,
+    previousState.totalRecords,
     signal,
   )
   const totalDecreased =
@@ -710,6 +864,8 @@ async function synchronizeAcceptedProblems(
       null,
       maxPages,
       pageDelayMs,
+      pageConcurrency,
+      null,
       signal,
     )
     const problemIds = countedProblemIds(fullScan.records)
@@ -791,8 +947,13 @@ export function createLuoguAdapter(options: LuoguAdapterOptions = {}): PlatformA
 
       try {
         const maxPages = resolveMaxPages(options.maxPages, options.transport === undefined)
+        const pageConcurrency = resolvePageConcurrency(
+          options.pageConcurrency,
+          options.transport === undefined,
+        )
         const pageDelayMs =
-          options.pageDelayMs ?? (options.transport === undefined ? DEFAULT_PAGE_DELAY_MS : 0)
+          options.pageDelayMs ??
+          (options.transport === undefined && pageConcurrency === 1 ? DEFAULT_PAGE_DELAY_MS : 0)
         const fetchedAt = (options.now ?? (() => new Date()))().toISOString()
         const metrics = await synchronizeAcceptedProblems(
           transport,
@@ -800,6 +961,7 @@ export function createLuoguAdapter(options: LuoguAdapterOptions = {}): PlatformA
           context?.syncState,
           maxPages,
           pageDelayMs,
+          pageConcurrency,
           fetchedAt,
           context?.signal,
         )

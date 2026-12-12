@@ -34,3 +34,12 @@ QOJ 不随此设计更换获取方式或轮换凭据。其现有错误只能定�
 - 新 migration 只扩展 purpose 和 claim 约束，保持 RPC 签名、权限和旧 QOJ/牛客调用兼容；不会触发业务同步或修改成员统计。
 - 负责人已在本次会话批准 migration、`sync-member`、`sync-stats`（额度检查/单成员过滤）、隐私文案发布，以及一次受控洛谷 smoke；实际执行结果以发布证据为准。QOJ 不在本次烟测范围，不使用平台批量范围冒充单成员烟测。
 - 回滚只恢复兼容旧函数源码，保留新增 Schema 和现有统计；不回写 migration、不清空增量状态。旧生产基线仍无法恢复洛谷，回滚只恢复此前失败保留行为。
+
+## 2026-12-13 修订：多 Key 受控并发分页
+
+- **背景**：实测公开练习页 `/user/<uid>/practice` 的 `data.passed` 会漏掉部分在比赛/作业中通过的公开 `P`/`B` 题（实测 UID `409073` 的 `/record/list` 为 244 题、练习页仅 214 题，差 30 题），因此必须回退并保留 `/record/list` 口径。但串行逐页抓取在 35+ 页的 30 天全量校准下耗时 ~185s，会撞上 `sync-stats.yml` 的 `140s` curl 超时与 Edge Function ~150s 硬超时。
+- **修订决策**：
+  1. 恢复 `/record/list?user=<uid>&page=<n>&status=12`、`LUOGU_COOKIE`/`LUOGU_CSRF_TOKEN`、增量游标与 30 天全量校准契约，确保 `P`/`B` 题数口径 1 题不漏。
+  2. 第 1 页保持串行读取以获取 `totalRecords`（日常增量只需 1 页直接返回）；需要继续扫描多页时，第 `2..N` 页改用滑动窗口并发抓取（`LUOGU_PAGE_CONCURRENCY` 默认 `5`、范围 `1..10`），并发模式下取消页间 `300ms` 延迟，并仍按严格递增页序执行全部结构、时间戳单调性与总量一致性校验。
+  3. `createRuntimeLuoguAdapter` 仅对极短的 `select_firecrawl_runtime_key` 领取做进程内串行化，避免并发事务触发 `FOR UPDATE SKIP LOCKED` 假耗尽并保证多 Key 均匀轮换；实际 Firecrawl 抓取并发执行。任一页失败立即以 `LuoguPeerAbortError` 中止同批在途请求且不再发起新请求，被连带中止的健康 Key 不记失败观察、不进入冷却。
+  4. 无需数据库 migration，回滚可恢复前序版本函数源码。

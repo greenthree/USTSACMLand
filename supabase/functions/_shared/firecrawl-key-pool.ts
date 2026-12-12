@@ -176,6 +176,9 @@ export async function observeFirecrawlOperation<T>(
     })
     return result
   } catch (error) {
+    if (error instanceof Error && error.name === 'LuoguPeerAbortError') {
+      throw error
+    }
     const failureCode = firecrawlKeyFailureCode(error)
     await recordFirecrawlObservation(client, key, purpose, failureCode === null, failureCode).catch(
       () => {

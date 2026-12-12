@@ -268,6 +268,94 @@ Deno.test('runtime Luogu configured pool exhaustion does not use the environment
   equal(factories, 0)
 })
 
+Deno.test(
+  'runtime Luogu serializes Key claims while running concurrent page scrapes and skips penalizing peer-aborted Keys',
+  async () => {
+    const keys = Array.from({ length: 5 }, (_, index) => ({
+      ...runtimeKey,
+      keyId: `00000000-0000-4000-8000-00000000040${index + 1}`,
+      apiKey: `synthetic-concurrent-key-${index + 1}`,
+    }))
+    let selectInFlight = 0
+    let maxSelectInFlight = 0
+    let selectCount = 0
+    const observedResults: Array<{ keyId: string; ok: boolean; code: string | null }> = []
+
+    const mockClient = {
+      rpc(name: string, args: Record<string, unknown>) {
+        if (name === 'record_firecrawl_key_observation') {
+          observedResults.push({
+            keyId: String(args.target_key_id),
+            ok: Boolean(args.observed_success),
+            code: (args.observed_error_code as string | null) ?? null,
+          })
+        }
+        return Promise.resolve({ data: null, error: null })
+      },
+    } as unknown as SupabaseClient
+
+    const result = await createRuntimeLuoguAdapter(mockClient, {
+      operationId: 'luogu:99:1:301',
+      luoguCookie: 'cookie',
+      luoguCsrfToken: 'csrf',
+      luoguPageConcurrency: 4,
+      async selectKey() {
+        selectInFlight += 1
+        maxSelectInFlight = Math.max(maxSelectInFlight, selectInFlight)
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        const key = keys[selectCount % keys.length]
+        selectCount += 1
+        selectInFlight -= 1
+        return key
+      },
+      luoguTransportFactory() {
+        return {
+          fetchRecordPage(_accountId, page, signal) {
+            if (page === 1) {
+              return Promise.resolve({
+                template: 'record.list',
+                data: {
+                  records: {
+                    count: 10,
+                    result: [{ id: 10, submitTime: 10, status: 12, problem: { pid: 'P1010' } }],
+                  },
+                },
+              })
+            }
+            if (page === 3) {
+              return Promise.reject(
+                new HttpError('limited', 'rate_limited', true, 429, undefined, {
+                  authTarget: 'firecrawl',
+                }),
+              )
+            }
+            return new Promise((_resolve, reject) => {
+              const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+              if (signal?.aborted) {
+                onAbort()
+                return
+              }
+              signal?.addEventListener('abort', onAbort, { once: true })
+            })
+          },
+        }
+      },
+    }).sync('409073')
+
+    equal(result.ok, false)
+    if (result.ok) return
+    equal(result.error.code, 'rate_limited')
+    equal(maxSelectInFlight, 1)
+    equal(selectCount <= 5, true)
+    // Page 1 succeeded on key 1; page 3 failed with rate_limited on key 3;
+    // sibling pages cancelled by LuoguPeerAbortError must NOT record timeout/failure.
+    deepStrictEqual(observedResults, [
+      { keyId: keys[0].keyId, ok: true, code: null },
+      { keyId: keys[2].keyId, ok: false, code: 'rate_limited' },
+    ])
+  },
+)
+
 Deno.test('runtime QOJ adapter never selects a replacement Key after failure', async () => {
   const selections: Array<{ purpose: string; operationId: string | null }> = []
   const provider: QojMetricsProvider = {

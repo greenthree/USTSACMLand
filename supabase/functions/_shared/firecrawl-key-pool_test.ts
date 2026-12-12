@@ -159,3 +159,32 @@ Deno.test('Firecrawl transport authentication and rate limits are classified per
   )
   equal(firecrawlKeyFailureCode(new HttpError('page changed', 'schema_changed', false)), null)
 })
+
+Deno.test('observeFirecrawlOperation skips recording on peer-cancelled Luogu scrapes', async () => {
+  let observations = 0
+  const peerAbort = new Error('cancelled')
+  peerAbort.name = 'LuoguPeerAbortError'
+
+  let caught: unknown = null
+  try {
+    await observeFirecrawlOperation(
+      client(() => {
+        observations += 1
+        return null
+      }),
+      {
+        keyId: '00000000-0000-4000-8000-000000000301',
+        apiKey: 'fc-runtime-secret',
+        apiUrl: 'https://api.firecrawl.dev',
+        source: 'database',
+      },
+      'luogu',
+      () => Promise.reject(peerAbort),
+    )
+  } catch (error) {
+    caught = error
+  }
+
+  equal(caught, peerAbort)
+  equal(observations, 0)
+})

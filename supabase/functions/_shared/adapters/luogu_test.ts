@@ -3,6 +3,7 @@ import { HttpError } from '../http.ts'
 import {
   createLuoguAdapter,
   createFirecrawlLuoguTransport,
+  isLuoguPeerAbort,
   parseFirecrawlLuoguPage,
   parseLuoguJsonResponse,
   parseLuoguRecordPage,
@@ -781,5 +782,121 @@ Deno.test('Luogu HTML diagnostics retain only bounded response structure', () =>
       luoguPageMarkers: true,
       redirected: true,
     })
+  }
+})
+
+Deno.test(
+  'Luogu full sync fetches pages 2..N with bounded sliding concurrency and exact ordering',
+  async () => {
+    const totalPages = 12
+    const pageSize = 2
+    const totalRecords = totalPages * pageSize
+    let inFlight = 0
+    let maxInFlight = 0
+    const requestedPages: number[] = []
+
+    const transport: LuoguTransport = {
+      async fetchRecordPage(_accountId, pageNumber) {
+        requestedPages.push(pageNumber)
+        inFlight += 1
+        maxInFlight = Math.max(maxInFlight, inFlight)
+        await new Promise((resolve) => setTimeout(resolve, (pageNumber % 3) * 5))
+        inFlight -= 1
+        const baseId = totalRecords - (pageNumber - 1) * pageSize
+        return page(
+          [
+            entry(baseId, `P${1000 + baseId}`, baseId),
+            entry(baseId - 1, `B${2000 + baseId - 1}`, baseId - 1),
+          ],
+          totalRecords,
+        )
+      },
+    }
+
+    const result = await createLuoguAdapter({
+      transport,
+      maxPages: 20,
+      pageConcurrency: 4,
+      now: () => NOW,
+    }).sync('409073')
+
+    equal(result.ok, true)
+    if (!result.ok) return
+    equal(result.metrics.solvedCount, totalRecords)
+    equal(result.details?.pagesRead, totalPages)
+    equal(maxInFlight, 4)
+    deepStrictEqual(
+      [...requestedPages].sort((a, b) => a - b),
+      Array.from({ length: totalPages }, (_, index) => index + 1),
+    )
+    equal((result.syncState as LuoguSyncState).boundaryRecordId, String(totalRecords))
+  },
+)
+
+Deno.test(
+  'Luogu concurrent sync aborts sibling requests and stops launching pages on failure',
+  async () => {
+    const startedPages: number[] = []
+    const abortedReasons: unknown[] = []
+
+    const transport: LuoguTransport = {
+      fetchRecordPage(_accountId, pageNumber, signal) {
+        startedPages.push(pageNumber)
+        if (pageNumber === 1) {
+          return Promise.resolve(page([entry(20, 'P1020', 20), entry(19, 'P1019', 19)], 20))
+        }
+        if (pageNumber === 3) {
+          return Promise.reject(
+            new HttpError('Firecrawl rate limit was reached', 'rate_limited', true, 429, undefined, {
+              authTarget: 'firecrawl',
+            }),
+          )
+        }
+        return new Promise((_resolve, reject) => {
+          const onAbort = () => {
+            abortedReasons.push(signal?.reason)
+            reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+          }
+          if (signal?.aborted) {
+            onAbort()
+            return
+          }
+          signal?.addEventListener('abort', onAbort, { once: true })
+        })
+      },
+    }
+
+    const result = await createLuoguAdapter({
+      transport,
+      maxPages: 20,
+      pageConcurrency: 4,
+      now: () => NOW,
+    }).sync('409073')
+
+    equal(result.ok, false)
+    if (result.ok) return
+    equal(result.error.code, 'rate_limited')
+    equal(result.error.retryable, true)
+    equal(result.error.details?.authTarget, 'firecrawl')
+    equal('syncState' in result, false)
+    equal(startedPages.length <= 5, true)
+    equal(abortedReasons.length > 0, true)
+    equal(
+      abortedReasons.every((reason) => isLuoguPeerAbort(reason)),
+      true,
+    )
+  },
+)
+
+Deno.test('Luogu adapter rejects out-of-range pageConcurrency configuration', async () => {
+  for (const pageConcurrency of [0, -1, 11, 1.5, Number.NaN]) {
+    const { transport } = transportFromPages([page([entry(100, 'P1000')], 1)])
+    const result = await createLuoguAdapter({ transport, pageConcurrency, now: () => NOW }).sync(
+      '409073',
+    )
+    equal(result.ok, false)
+    if (result.ok) continue
+    equal(result.error.code, 'not_configured')
+    match(result.error.message, /LUOGU_PAGE_CONCURRENCY/)
   }
 })
