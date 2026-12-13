@@ -145,7 +145,8 @@ export function AdminAccountsPage() {
     setBusyAccountIds((current) => new Set(current).add(account.id))
     setNotice('')
 
-    let verificationFailure = ''
+    let approvalFailure = ''
+    let syncFailure = ''
     let refreshFailure = ''
     try {
       if (demo) {
@@ -166,36 +167,54 @@ export function AdminAccountsPage() {
         )
       } else {
         try {
-          await triggerAdminImmediateSync({
-            memberId: account.profileId,
-            platforms: [account.platform],
-            triggerType: 'account_changed',
-          })
+          await setAdminPlatformAccountStatus(account.id, 'verified', null, account.updatedAt)
         } catch (error) {
-          verificationFailure = error instanceof Error ? error.message : '未知验证错误'
+          approvalFailure = error instanceof Error ? error.message : '平台账号审核失败。'
         }
 
-        try {
-          setAccounts(await fetchAdminPlatformAccounts())
-        } catch (error) {
-          refreshFailure = error instanceof Error ? error.message : '未知刷新错误'
+        if (!approvalFailure && account.platform !== 'qoj') {
+          try {
+            await triggerAdminImmediateSync({
+              memberId: account.profileId,
+              platforms: [account.platform],
+              triggerType: 'account_changed',
+            })
+          } catch (error) {
+            syncFailure = error instanceof Error ? error.message : '未知同步错误'
+          }
+        }
+
+        if (!approvalFailure) {
+          try {
+            setAccounts(await fetchAdminPlatformAccounts())
+          } catch (error) {
+            refreshFailure = error instanceof Error ? error.message : '未知刷新错误'
+          }
         }
       }
 
-      if (verificationFailure) {
+      if (approvalFailure) {
+        setNoticeKind('error')
+        setNotice(approvalFailure)
+      } else if (account.platform === 'qoj') {
+        setNoticeKind(refreshFailure ? 'error' : 'success')
+        setNotice(
+          `${account.memberName} 的 QOJ 账号已审核通过；请前往同步管理页使用「QOJ 浏览器批量导入」更新题数。${refreshFailure ? `列表刷新失败：${refreshFailure}` : ''}`,
+        )
+      } else if (syncFailure) {
         setNoticeKind('error')
         setNotice(
-          `${account.memberName} 的 ${platformLabels[account.platform]} 账号验证未通过：${verificationFailure}${refreshFailure ? `。列表刷新失败：${refreshFailure}` : ''}`,
+          `${account.memberName} 的 ${platformLabels[account.platform]} 账号已审核通过，但首次同步未完成：${syncFailure}${refreshFailure ? `。列表刷新失败：${refreshFailure}` : ''}`,
         )
       } else if (refreshFailure) {
         setNoticeKind('error')
         setNotice(
-          `${account.memberName} 的 ${platformLabels[account.platform]} 账号已验证并完成首次同步。列表刷新失败：${refreshFailure}`,
+          `${account.memberName} 的 ${platformLabels[account.platform]} 账号已审核通过并完成首次同步。列表刷新失败：${refreshFailure}`,
         )
       } else {
         setNoticeKind('success')
         setNotice(
-          `${account.memberName} 的 ${platformLabels[account.platform]} 账号已验证并完成首次同步。`,
+          `${account.memberName} 的 ${platformLabels[account.platform]} 账号已审核通过并完成首次同步。`,
         )
       }
     } finally {

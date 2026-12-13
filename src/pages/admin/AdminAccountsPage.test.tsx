@@ -185,34 +185,39 @@ describe('AdminAccountsPage with Supabase configured', () => {
     expect(adminAccountMocks.setStatus).not.toHaveBeenCalled()
   })
 
-  it('does not pre-verify an account when upstream validation fails', async () => {
+  it('approves the account immediately even when follow-up upstream sync fails', async () => {
     const user = userEvent.setup()
-    const invalidAccount = {
+    const verifiedAccount = {
       ...pendingAccount,
-      status: 'invalid' as const,
-      verificationErrorCode: 'not_found',
-      verificationErrorMessage: '用户不存在',
+      status: 'verified' as const,
+      verifiedAt: '2026-07-13T12:02:00Z',
       updatedAt: '2026-07-13T12:02:00Z',
     }
     adminAccountMocks.fetchAccounts
       .mockResolvedValueOnce([pendingAccount])
-      .mockResolvedValueOnce([invalidAccount])
-    adminAccountMocks.syncMember.mockRejectedValue(new Error('用户不存在'))
+      .mockResolvedValueOnce([verifiedAccount])
+    adminAccountMocks.setStatus.mockResolvedValue(undefined)
+    adminAccountMocks.syncMember.mockRejectedValue(new Error('上游超时'))
 
     render(<AdminAccountsPage />)
 
     const row = await screen.findByRole('row', { name: /测试成员/ })
     await user.click(screen.getByRole('button', { name: '验证 测试成员 的 洛谷 账号' }))
 
-    expect(adminAccountMocks.setStatus).not.toHaveBeenCalled()
+    expect(adminAccountMocks.setStatus).toHaveBeenCalledWith(
+      42,
+      'verified',
+      null,
+      '2026-07-13T12:00:00Z',
+    )
     expect(adminAccountMocks.syncMember).toHaveBeenCalledWith({
       memberId: 'member-1',
       platforms: ['luogu'],
       triggerType: 'account_changed',
     })
-    expect(await within(row).findByText('无效')).toBeInTheDocument()
+    expect(await within(row).findByText('已验证')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent(
-      '测试成员 的 洛谷 账号验证未通过：用户不存在',
+      '测试成员 的 洛谷 账号已审核通过，但首次同步未完成：上游超时',
     )
   })
 
@@ -228,18 +233,23 @@ describe('AdminAccountsPage with Supabase configured', () => {
     await screen.findByRole('row', { name: /测试成员/ })
     await user.click(screen.getByRole('button', { name: '验证 测试成员 的 洛谷 账号' }))
 
-    expect(adminAccountMocks.setStatus).not.toHaveBeenCalled()
+    expect(adminAccountMocks.setStatus).toHaveBeenCalledWith(
+      42,
+      'verified',
+      null,
+      '2026-07-13T12:00:00Z',
+    )
     expect(adminAccountMocks.syncMember).toHaveBeenCalledWith({
       memberId: 'member-1',
       platforms: ['luogu'],
       triggerType: 'account_changed',
     })
     expect(await screen.findByRole('status')).toHaveTextContent(
-      '测试成员 的 洛谷 账号已验证并完成首次同步。列表刷新失败：平台账号列表读取失败：网络中断',
+      '测试成员 的 洛谷 账号已审核通过并完成首次同步。列表刷新失败：平台账号列表读取失败：网络中断',
     )
   })
 
-  it('requests independent first synchronizations when two platforms are verified', async () => {
+  it('approves QOJ accounts directly without blocking on cloud Firecrawl sync', async () => {
     const user = userEvent.setup()
     const qojAccount: AdminPlatformAccount = {
       ...pendingAccount,
@@ -254,21 +264,30 @@ describe('AdminAccountsPage with Supabase configured', () => {
 
     await screen.findByRole('row', { name: /409073/ })
     await user.click(screen.getByRole('button', { name: '验证 测试成员 的 洛谷 账号' }))
-    await screen.findByText('测试成员 的 洛谷 账号已验证并完成首次同步。')
+    await screen.findByText('测试成员 的 洛谷 账号已审核通过并完成首次同步。')
     await user.click(screen.getByRole('button', { name: '验证 测试成员 的 QOJ 账号' }))
-    await screen.findByText('测试成员 的 QOJ 账号已验证并完成首次同步。')
+    await screen.findByText(/测试成员 的 QOJ 账号已审核通过；请前往同步管理页/)
 
-    expect(adminAccountMocks.syncMember).toHaveBeenNthCalledWith(1, {
+    expect(adminAccountMocks.setStatus).toHaveBeenNthCalledWith(
+      1,
+      42,
+      'verified',
+      null,
+      '2026-07-13T12:00:00Z',
+    )
+    expect(adminAccountMocks.setStatus).toHaveBeenNthCalledWith(
+      2,
+      43,
+      'verified',
+      null,
+      '2026-07-13T12:00:00Z',
+    )
+    expect(adminAccountMocks.syncMember).toHaveBeenCalledTimes(1)
+    expect(adminAccountMocks.syncMember).toHaveBeenCalledWith({
       memberId: 'member-1',
       platforms: ['luogu'],
       triggerType: 'account_changed',
     })
-    expect(adminAccountMocks.syncMember).toHaveBeenNthCalledWith(2, {
-      memberId: 'member-1',
-      platforms: ['qoj'],
-      triggerType: 'account_changed',
-    })
-    expect(adminAccountMocks.setStatus).not.toHaveBeenCalled()
   })
 
   it('shows the loading failure and an empty recovery state', async () => {

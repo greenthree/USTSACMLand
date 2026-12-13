@@ -753,4 +753,86 @@ describe('AccountPage XCPC ELO automatic matching', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('个人数据导出失败，请稍后重试。')
     expect(personalExportMocks.download).not.toHaveBeenCalled()
   })
+
+  it('auto-syncs newly verified first-time non-QOJ bindings and skips cloud sync for QOJ', async () => {
+    const user = userEvent.setup()
+    accountMocks.accountsSelectEq
+      .mockResolvedValueOnce({ data: [], error: null })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            platform: 'codeforces',
+            external_id: 'NewHandle',
+            status: 'verified',
+            verification_error_message: null,
+          },
+          {
+            platform: 'qoj',
+            external_id: 'new_qoj',
+            status: 'verified',
+            verification_error_message: null,
+          },
+        ],
+        error: null,
+      })
+
+    renderAccountPage()
+
+    await screen.findByDisplayValue('测试成员')
+    await user.type(screen.getByLabelText('Codeforces 账号'), 'NewHandle')
+    await user.type(screen.getByLabelText('QOJ 账号'), 'new_qoj')
+    await user.click(screen.getByRole('button', { name: '保存资料' }))
+
+    await waitFor(() =>
+      expect(accountMocks.invoke).toHaveBeenCalledWith('sync-member', {
+        body: {
+          memberId: 'member-1',
+          platforms: ['codeforces'],
+          triggerType: 'account_changed',
+        },
+      }),
+    )
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '资料已保存，首次绑定的平台账号已自动通过并完成首次同步。',
+    )
+  })
+
+  it('does not trigger member sync when editing an existing platform account', async () => {
+    const user = userEvent.setup()
+    accountMocks.accountsSelectEq
+      .mockResolvedValueOnce({
+        data: [
+          {
+            platform: 'codeforces',
+            external_id: 'OldHandle',
+            status: 'verified',
+            verification_error_message: null,
+          },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            platform: 'codeforces',
+            external_id: 'UpdatedHandle',
+            status: 'pending',
+            verification_error_message: null,
+          },
+        ],
+        error: null,
+      })
+
+    renderAccountPage()
+
+    const cfInput = await screen.findByDisplayValue('OldHandle')
+    await user.clear(cfInput)
+    await user.type(cfInput, 'UpdatedHandle')
+    await user.click(screen.getByRole('button', { name: '保存资料' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      '资料已保存，修改后的平台账号已提交管理员审核。',
+    )
+    expect(accountMocks.invoke).not.toHaveBeenCalledWith('sync-member', expect.anything())
+  })
 })

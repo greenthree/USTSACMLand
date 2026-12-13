@@ -6,27 +6,56 @@ import {
   SYNC_TRIGGER_TYPES,
 } from './access.ts'
 
-Deno.test('ordinary members can only request XCPC ELO registration synchronization', () => {
-  for (const triggerType of SYNC_TRIGGER_TYPES) {
-    const allowed = triggerType === 'registration'
+Deno.test(
+  'ordinary members can only request XCPC ELO registration sync or first-binding sync for non-QOJ platforms',
+  () => {
+    for (const triggerType of SYNC_TRIGGER_TYPES) {
+      const allowed = triggerType === 'registration'
+      strictEqual(
+        canRequestSync({ serviceRole: false, admin: false }, triggerType, ['xcpc_elo']),
+        allowed,
+      )
+    }
+    strictEqual(canRequestSync({ serviceRole: false, admin: false }, 'registration'), false)
     strictEqual(
-      canRequestSync({ serviceRole: false, admin: false }, triggerType, ['xcpc_elo']),
-      allowed,
+      canRequestSync({ serviceRole: false, admin: false }, 'registration', ['codeforces']),
+      false,
     )
-  }
-  strictEqual(canRequestSync({ serviceRole: false, admin: false }, 'registration'), false)
-  strictEqual(
-    canRequestSync({ serviceRole: false, admin: false }, 'registration', ['codeforces']),
-    false,
-  )
-  strictEqual(
-    canRequestSync({ serviceRole: false, admin: false }, 'registration', [
-      'xcpc_elo',
-      'codeforces',
-    ]),
-    false,
-  )
-})
+    strictEqual(
+      canRequestSync({ serviceRole: false, admin: false }, 'registration', [
+        'xcpc_elo',
+        'codeforces',
+      ]),
+      false,
+    )
+    strictEqual(
+      canRequestSync({ serviceRole: false, admin: false }, 'account_changed', [
+        'codeforces',
+        'nowcoder',
+        'atcoder',
+        'luogu',
+      ]),
+      true,
+    )
+    strictEqual(canRequestSync({ serviceRole: false, admin: false }, 'account_changed'), false)
+    strictEqual(canRequestSync({ serviceRole: false, admin: false }, 'account_changed', []), false)
+    strictEqual(
+      canRequestSync({ serviceRole: false, admin: false }, 'account_changed', ['qoj']),
+      false,
+    )
+    strictEqual(
+      canRequestSync({ serviceRole: false, admin: false }, 'account_changed', [
+        'codeforces',
+        'qoj',
+      ]),
+      false,
+    )
+    strictEqual(
+      canRequestSync({ serviceRole: false, admin: false }, 'manual', ['codeforces']),
+      false,
+    )
+  },
+)
 
 Deno.test('administrators can request registration and manual synchronization triggers', () => {
   for (const triggerType of ['manual', 'registration', 'account_changed', 'retry'] as const) {
