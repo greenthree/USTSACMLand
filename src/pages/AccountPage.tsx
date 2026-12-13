@@ -490,6 +490,10 @@ export function AccountPage() {
         return
       }
 
+      const firstTimeCandidatePlatforms = accountRows
+        .map((row) => row.platform)
+        .filter((platform) => !baseline || baseline.accounts[platform].trim().length === 0)
+
       const accountState = mapAccountRows((savedAccountsResult.data ?? []) as PlatformAccountRow[])
       const savedValues = formValues(
         savedProfileResult.data.full_name ?? '',
@@ -522,6 +526,70 @@ export function AccountPage() {
           return
         }
       }
+
+      const newlyAutoVerifiedPlatforms = firstTimeCandidatePlatforms.filter(
+        (platform) => accountState.statuses[platform] === 'verified',
+      )
+      const immediateSyncPlatforms = newlyAutoVerifiedPlatforms.filter(
+        (platform) => platform !== 'qoj',
+      )
+      const pendingReviewPlatforms = accountRows
+        .map((row) => row.platform)
+        .filter((platform) => accountState.statuses[platform] === 'pending')
+
+      let firstSyncWarning = ''
+      if (immediateSyncPlatforms.length > 0) {
+        const { data: syncData, error: syncError } = await supabase.functions.invoke(
+          'sync-member',
+          {
+            body: {
+              memberId: userId,
+              platforms: immediateSyncPlatforms,
+              triggerType: 'account_changed',
+            },
+          },
+        )
+        if (syncError) {
+          firstSyncWarning = syncError.message || '首次同步请求失败'
+        } else if (
+          syncData !== null &&
+          typeof syncData === 'object' &&
+          'status' in syncData &&
+          (syncData as { status?: unknown }).status === 'failed'
+        ) {
+          firstSyncWarning = '部分平台首次同步暂未完成'
+        }
+      }
+
+      setSaving(false)
+      if (newlyAutoVerifiedPlatforms.length > 0 && pendingReviewPlatforms.length > 0) {
+        setNoticeKind(firstSyncWarning ? 'error' : 'success')
+        setNotice(
+          firstSyncWarning
+            ? `资料已保存：首次绑定的平台账号已自动通过（${firstSyncWarning}，后续将自动重试）；修改后的已有账号已提交管理员审核。`
+            : '资料已保存：首次绑定的平台账号已自动通过并触发首次同步；修改后的已有账号已提交管理员审核。',
+        )
+        return
+      }
+      if (newlyAutoVerifiedPlatforms.length > 0) {
+        if (immediateSyncPlatforms.length > 0) {
+          setNoticeKind(firstSyncWarning ? 'error' : 'success')
+          setNotice(
+            firstSyncWarning
+              ? `资料已保存，首次绑定的平台账号已自动通过，但首次同步未完全完成（${firstSyncWarning}），后续将由定时任务继续同步。`
+              : '资料已保存，首次绑定的平台账号已自动通过并完成首次同步。',
+          )
+          return
+        }
+        setNotice('资料已保存，首次绑定的 QOJ 账号已自动通过，过题数将由管理员批量更新。')
+        return
+      }
+      if (pendingReviewPlatforms.length > 0) {
+        setNotice('资料已保存，修改后的平台账号已提交管理员审核。')
+        return
+      }
+      setNotice('资料已保存。')
+      return
     } else if (userId) {
       setName(submittedValues.name)
       setQq(submittedValues.qq)
@@ -532,7 +600,7 @@ export function AccountPage() {
     }
 
     setSaving(false)
-    setNotice('资料已保存，关键绑定变更将在管理员复核后生效。')
+    setNotice('资料已保存，首次填写平台账号自动通过，修改已有账号将在管理员复核后生效。')
   }
 
   const hasVerifiedAccount = editablePlatforms.some(

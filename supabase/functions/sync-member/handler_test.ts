@@ -289,3 +289,86 @@ Deno.test(
     )
   },
 )
+
+Deno.test(
+  'sync member rejects replayed member first-binding sync when claim_first_binding_sync returns empty',
+  async () => {
+    const { client, state } = fakeServiceClient()
+    let adapterCalled = false
+    const memberClient = {
+      ...client,
+      auth: {
+        async getUser() {
+          return { data: { user: { id: memberId } }, error: null }
+        },
+      },
+      from(table: string) {
+        if (table === 'profiles') {
+          return {
+            select() {
+              return {
+                eq() {
+                  return {
+                    async maybeSingle() {
+                      return {
+                        data: {
+                          role: 'member',
+                          review_status: 'approved',
+                          created_at: '2026-07-01T00:00:00.000Z',
+                        },
+                        error: null,
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        }
+        return (client as unknown as { from(t: string): unknown }).from(table)
+      },
+      async rpc(name: string, args: Record<string, unknown>) {
+        state.rpcCalls.push({ name, args })
+        if (name === 'claim_first_binding_sync') {
+          return { data: [], error: null }
+        }
+        return (client as unknown as { rpc(n: string, a: Record<string, unknown>): unknown }).rpc(
+          name,
+          args,
+        )
+      },
+    } as unknown as SupabaseClient
+
+    const response = await createSyncMemberHandler({
+      allowedOrigins: '*',
+      createClient: () => ({ client: memberClient, serviceRoleKey }),
+      async resolveAdapter() {
+        adapterCalled = true
+        return null
+      },
+      now: () => now,
+      async notifySyncFailure() {},
+      async notifyRuntimeError() {},
+    })(
+      new Request('https://project.supabase.co/functions/v1/sync-member', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer member-jwt',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          memberId,
+          platforms: ['codeforces'],
+          triggerType: 'account_changed',
+        }),
+      }),
+    )
+
+    strictEqual(response.status, 403)
+    strictEqual(adapterCalled, false)
+    deepStrictEqual(
+      state.rpcCalls.map(({ name }) => name),
+      ['claim_first_binding_sync'],
+    )
+  },
+)

@@ -539,7 +539,7 @@ export function createSyncMemberHandler(
         if (!auth.admin) {
           throw new ApiError(
             403,
-            'Members may only request their own XCPC ELO synchronization during registration',
+            'Members may only request XCPC ELO registration sync or one-time first-binding sync for non-QOJ platforms',
           )
         }
         throw new ApiError(
@@ -554,6 +554,35 @@ export function createSyncMemberHandler(
         !isRegistrationSyncWindowOpen(auth.profileCreatedAt, dependencies.now().getTime())
       ) {
         throw new ApiError(403, 'The XCPC ELO registration synchronization window has expired')
+      }
+      const memberFirstBindingSync =
+        !auth.serviceRole && !auth.admin && triggerType === 'account_changed'
+      if (memberFirstBindingSync) {
+        const { data: claimedData, error: claimError } = await serviceClient.rpc(
+          'claim_first_binding_sync',
+          {
+            target_profile_id: body.memberId,
+            target_platforms: platforms ?? [],
+          },
+        )
+        if (claimError) {
+          throw new Error(
+            `Could not verify first-binding synchronization gate: ${claimError.message}`,
+          )
+        }
+        const claimed = Array.isArray(claimedData)
+          ? claimedData.filter(
+              (platform): platform is PlatformId =>
+                typeof platform === 'string' && PLATFORM_IDS.includes(platform as PlatformId),
+            )
+          : []
+        if (claimed.length === 0) {
+          throw new ApiError(
+            403,
+            'First-binding synchronization has already been used or no eligible first-time platform account was found',
+          )
+        }
+        platforms = claimed
       }
       if (!auth.serviceRole && auth.admin && auth.requestedBy) {
         await consumeAdminRateLimit(serviceClient, auth.requestedBy, {

@@ -23,6 +23,8 @@ const ADMIN_TRIGGER_TYPES: SyncTriggerType[] = [
   'retry',
 ]
 
+const MEMBER_FIRST_BINDING_SYNC_PLATFORMS = new Set(['codeforces', 'nowcoder', 'atcoder', 'luogu'])
+
 export function canRequestSync(
   requester: SyncRequester,
   triggerType: SyncTriggerType,
@@ -30,7 +32,16 @@ export function canRequestSync(
 ): boolean {
   if (requester.serviceRole) return true
   if (requester.admin) return ADMIN_TRIGGER_TYPES.includes(triggerType)
-  return triggerType === 'registration' && platforms?.length === 1 && platforms[0] === 'xcpc_elo'
+  if (triggerType === 'registration') {
+    return platforms?.length === 1 && platforms[0] === 'xcpc_elo'
+  }
+  if (triggerType === 'account_changed') {
+    return (
+      Boolean(platforms && platforms.length > 0) &&
+      platforms!.every((platform) => MEMBER_FIRST_BINDING_SYNC_PLATFORMS.has(platform))
+    )
+  }
+  return false
 }
 
 export function isRegistrationSyncWindowOpen(
