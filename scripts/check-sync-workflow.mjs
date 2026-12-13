@@ -72,6 +72,15 @@ if (/\.error\.message/.test(workflow)) {
   throw new Error('Sync workflow must not print raw adapter error messages to public logs.')
 }
 
+if (
+  !workflow.includes("github.event.schedule == '0 0 * * 2' && 'xcpc_elo'") ||
+  workflow.includes("'xcpc_elo,qoj'")
+) {
+  throw new Error(
+    'Tuesday automatic cron must schedule only xcpc_elo while QOJ automatic cron is paused for local admin upload.',
+  )
+}
+
 console.log(
-  'Verified protected default-branch secret release, single-dispatch pagination, durable queue retry ownership, and sanitized summary logging.',
+  'Verified protected default-branch secret release, single-dispatch pagination, durable queue retry ownership, paused QOJ cron, and sanitized summary logging.',
 )
