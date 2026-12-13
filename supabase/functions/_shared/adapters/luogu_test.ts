@@ -847,9 +847,16 @@ Deno.test(
         }
         if (pageNumber === 3) {
           return Promise.reject(
-            new HttpError('Firecrawl rate limit was reached', 'rate_limited', true, 429, undefined, {
-              authTarget: 'firecrawl',
-            }),
+            new HttpError(
+              'Firecrawl rate limit was reached',
+              'rate_limited',
+              true,
+              429,
+              undefined,
+              {
+                authTarget: 'firecrawl',
+              },
+            ),
           )
         }
         return new Promise((_resolve, reject) => {
