@@ -59,28 +59,47 @@ Deno.test('runtime QOJ adapter selects one Key for the complete operation', asyn
 })
 
 Deno.test(
-  'runtime Luogu makes one public practice request per sync and observes the selected Key',
+  'runtime Luogu rotates seven Keys over fourteen requests and observes each Key',
   async () => {
     const selections: string[] = []
     const observations: string[] = []
     const apiKeys: string[] = []
+    const pages: number[] = []
+    const keys = Array.from({ length: 7 }, (_, index) => ({
+      ...runtimeKey,
+      keyId: `00000000-0000-4000-8000-00000000030${index + 1}`,
+      apiKey: `synthetic-key-${index + 1}`,
+    }))
     const result = await createRuntimeLuoguAdapter(client, {
       selectKey(_client, purpose, operationId) {
+        const key = keys[selections.length % keys.length]
         selections.push(`${purpose}:${operationId}`)
-        return Promise.resolve(runtimeKey)
+        return Promise.resolve(key)
       },
       operationId: 'luogu:42:1:301',
-      luoguTransportFactory(apiKey) {
+      luoguCookie: 'synthetic-cookie',
+      luoguCsrfToken: 'synthetic-csrf',
+      luoguTransportFactory(apiKey, cookie, csrf) {
         apiKeys.push(apiKey)
+        equal(cookie, 'synthetic-cookie')
+        equal(csrf, 'synthetic-csrf')
         return {
-          fetchPracticePage(accountId) {
-            equal(accountId, '409073')
+          fetchRecordPage(_accountId, page) {
+            pages.push(page)
             return Promise.resolve({
-              template: 'user.show',
+              template: 'record.list',
               data: {
-                privacy: false,
-                user: { uid: 409073, passedProblemCount: 3 },
-                passed: [{ pid: 'P1001' }, { pid: 'B2002' }, { pid: 'CF100A' }],
+                records: {
+                  count: 14,
+                  result: [
+                    {
+                      id: 103 - page,
+                      submitTime: 103 - page,
+                      status: 12,
+                      problem: { pid: `P${1000 + page}` },
+                    },
+                  ],
+                },
               },
             })
           },
@@ -94,22 +113,37 @@ Deno.test(
     }).sync('409073')
     equal(result.ok, true)
     if (!result.ok) return
-    equal(result.metrics.solvedCount, 2)
-    deepStrictEqual(selections, ['luogu:luogu:42:1:301'])
-    deepStrictEqual(apiKeys, [runtimeKey.apiKey])
-    deepStrictEqual(observations, [runtimeKey.keyId])
+    equal(result.metrics.solvedCount, 14)
+    deepStrictEqual(
+      selections,
+      Array.from({ length: 14 }, (_, index) => `luogu:luogu:42:1:301:request:${index + 1}`),
+    )
+    deepStrictEqual(
+      pages,
+      Array.from({ length: 14 }, (_, index) => index + 1),
+    )
+    deepStrictEqual(
+      apiKeys,
+      [...keys, ...keys].map((key) => key.apiKey),
+    )
+    deepStrictEqual(
+      observations,
+      [...keys, ...keys].map((key) => key.keyId),
+    )
   },
 )
 
-Deno.test('runtime Luogu stops on failure without selecting a replacement Key', async () => {
+Deno.test('runtime Luogu stops on a failed page without selecting another Key', async () => {
   let selections = 0
   let requests = 0
   const result = await createRuntimeLuoguAdapter(client, {
     ...sharedDependencies(() => selections++),
     operationId: 'luogu:43:1:301',
+    luoguCookie: 'cookie',
+    luoguCsrfToken: 'csrf',
     luoguTransportFactory() {
       return {
-        fetchPracticePage() {
+        fetchRecordPage() {
           requests++
           throw new HttpError('limited', 'rate_limited', true, 429)
         },
@@ -122,19 +156,108 @@ Deno.test('runtime Luogu stops on failure without selecting a replacement Key', 
   equal('syncState' in result, false)
 })
 
-Deno.test('runtime Luogu rejects an invalid UID before Key selection', async () => {
-  let selections = 0
+Deno.test(
+  'runtime Luogu stops after a later-page 429 without a third Key or partial state',
+  async () => {
+    const claims: Array<string | null> = []
+    let requests = 0
+    const result = await createRuntimeLuoguAdapter(client, {
+      ...sharedDependencies((_purpose, operationId) => claims.push(operationId)),
+      operationId: 'luogu:44:1:301',
+      luoguCookie: 'cookie',
+      luoguCsrfToken: 'csrf',
+      luoguTransportFactory() {
+        return {
+          fetchRecordPage() {
+            requests++
+            if (requests === 2) throw new HttpError('limited', 'rate_limited', true, 429)
+            return Promise.resolve({
+              template: 'record.list',
+              data: {
+                records: {
+                  count: 2,
+                  result: [{ id: 102, submitTime: 102, status: 12, problem: { pid: 'P1000' } }],
+                },
+              },
+            })
+          },
+        }
+      },
+    }).sync('409073')
+    equal(result.ok, false)
+    if (result.ok) return
+    equal(result.error.code, 'rate_limited')
+    equal(result.error.retryable, true)
+    deepStrictEqual(claims, ['luogu:44:1:301:request:1', 'luogu:44:1:301:request:2'])
+    equal(requests, 2)
+    equal('syncState' in result, false)
+  },
+)
+
+Deno.test('runtime Luogu gives a rebuilt page a new request claim', async () => {
+  const claims: Array<string | null> = []
+  const pages: number[] = []
   const result = await createRuntimeLuoguAdapter(client, {
-    ...sharedDependencies(() => selections++),
-  }).sync('invalid-uid')
-  equal(result.ok, false)
-  equal(selections, 0)
+    ...sharedDependencies((_purpose, operationId) => claims.push(operationId)),
+    operationId: 'luogu:45:1:301',
+    luoguCookie: 'cookie',
+    luoguCsrfToken: 'csrf',
+    luoguTransportFactory() {
+      return {
+        fetchRecordPage(_accountId, page) {
+          pages.push(page)
+          return Promise.resolve({
+            template: 'record.list',
+            data: {
+              records: {
+                count: 1,
+                result: [{ id: 102, submitTime: 102, status: 12, problem: { pid: 'B2000' } }],
+              },
+            },
+          })
+        },
+      }
+    },
+  }).sync('409073', {
+    syncState: {
+      accountId: '409073',
+      boundaryRecordId: '102',
+      boundarySubmitTime: 101,
+      totalRecords: 1,
+      problemIds: ['P1000'],
+      lastFullSyncAt: new Date().toISOString(),
+    },
+  })
+  equal(result.ok, true)
+  if (!result.ok) return
+  equal(result.details?.syncMode, 'rebuild')
+  equal(result.metrics.solvedCount, 1)
+  deepStrictEqual(pages, [1, 1])
+  deepStrictEqual(claims, ['luogu:45:1:301:request:1', 'luogu:45:1:301:request:2'])
 })
+
+Deno.test(
+  'runtime Luogu rejects missing credentials and invalid UID before Key selection',
+  async () => {
+    for (const accountId of ['409073', 'invalid-uid']) {
+      let selections = 0
+      const result = await createRuntimeLuoguAdapter(client, {
+        ...sharedDependencies(() => selections++),
+        luoguCookie: null,
+        luoguCsrfToken: null,
+      }).sync(accountId)
+      equal(result.ok, false)
+      equal(selections, 0)
+    }
+  },
+)
 
 Deno.test('runtime Luogu configured pool exhaustion does not use the environment Key', async () => {
   let factories = 0
   const result = await createRuntimeLuoguAdapter(client, {
     ...sharedDependencies(() => {}),
+    luoguCookie: 'cookie',
+    luoguCsrfToken: 'csrf',
     selectKey: () => Promise.resolve(null),
     luoguTransportFactory() {
       factories++
@@ -144,6 +267,94 @@ Deno.test('runtime Luogu configured pool exhaustion does not use the environment
   equal(result.ok, false)
   equal(factories, 0)
 })
+
+Deno.test(
+  'runtime Luogu serializes Key claims while running concurrent page scrapes and skips penalizing peer-aborted Keys',
+  async () => {
+    const keys = Array.from({ length: 5 }, (_, index) => ({
+      ...runtimeKey,
+      keyId: `00000000-0000-4000-8000-00000000040${index + 1}`,
+      apiKey: `synthetic-concurrent-key-${index + 1}`,
+    }))
+    let selectInFlight = 0
+    let maxSelectInFlight = 0
+    let selectCount = 0
+    const observedResults: Array<{ keyId: string; ok: boolean; code: string | null }> = []
+
+    const mockClient = {
+      rpc(name: string, args: Record<string, unknown>) {
+        if (name === 'record_firecrawl_key_observation') {
+          observedResults.push({
+            keyId: String(args.target_key_id),
+            ok: Boolean(args.observed_success),
+            code: (args.observed_error_code as string | null) ?? null,
+          })
+        }
+        return Promise.resolve({ data: null, error: null })
+      },
+    } as unknown as SupabaseClient
+
+    const result = await createRuntimeLuoguAdapter(mockClient, {
+      operationId: 'luogu:99:1:301',
+      luoguCookie: 'cookie',
+      luoguCsrfToken: 'csrf',
+      luoguPageConcurrency: 4,
+      async selectKey() {
+        selectInFlight += 1
+        maxSelectInFlight = Math.max(maxSelectInFlight, selectInFlight)
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        const key = keys[selectCount % keys.length]
+        selectCount += 1
+        selectInFlight -= 1
+        return key
+      },
+      luoguTransportFactory() {
+        return {
+          fetchRecordPage(_accountId, page, signal) {
+            if (page === 1) {
+              return Promise.resolve({
+                template: 'record.list',
+                data: {
+                  records: {
+                    count: 10,
+                    result: [{ id: 10, submitTime: 10, status: 12, problem: { pid: 'P1010' } }],
+                  },
+                },
+              })
+            }
+            if (page === 3) {
+              return Promise.reject(
+                new HttpError('limited', 'rate_limited', true, 429, undefined, {
+                  authTarget: 'firecrawl',
+                }),
+              )
+            }
+            return new Promise((_resolve, reject) => {
+              const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+              if (signal?.aborted) {
+                onAbort()
+                return
+              }
+              signal?.addEventListener('abort', onAbort, { once: true })
+            })
+          },
+        }
+      },
+    }).sync('409073')
+
+    equal(result.ok, false)
+    if (result.ok) return
+    equal(result.error.code, 'rate_limited')
+    equal(maxSelectInFlight, 1)
+    equal(selectCount <= 5, true)
+    // Page 1 succeeded on key 1; page 3 failed with rate_limited on key 3;
+    // sibling pages cancelled by LuoguPeerAbortError must NOT record timeout/failure.
+    deepStrictEqual(observedResults, [
+      { keyId: keys[0].keyId, ok: true, code: null },
+      { keyId: keys[2].keyId, ok: false, code: 'rate_limited' },
+    ])
+  },
+)
 
 Deno.test('runtime QOJ adapter never selects a replacement Key after failure', async () => {
   const selections: Array<{ purpose: string; operationId: string | null }> = []

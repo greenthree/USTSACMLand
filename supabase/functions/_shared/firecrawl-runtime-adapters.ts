@@ -1,5 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { createFirecrawlLuoguTransport, createLuoguAdapter } from './adapters/luogu.ts'
+import {
+  createFirecrawlLuoguTransport,
+  createLuoguAdapter,
+  DEFAULT_LUOGU_PAGE_CONCURRENCY,
+  isLuoguPeerAbort,
+} from './adapters/luogu.ts'
 import {
   createFirecrawlNowcoderProvider,
   createNowcoderAdapter,
@@ -26,6 +31,9 @@ export interface FirecrawlRuntimeAdapterDependencies {
   qojProviderFactory?: typeof createFirecrawlQojProvider
   nowcoderPrimary?: NowcoderMetricsProvider
   nowcoderProviderFactory?: typeof createFirecrawlNowcoderProvider
+  luoguCookie?: string | null
+  luoguCsrfToken?: string | null
+  luoguPageConcurrency?: number
   luoguTransportFactory?: typeof createFirecrawlLuoguTransport
 }
 
@@ -126,27 +134,79 @@ export function createRuntimeLuoguAdapter(
   client: SupabaseClient,
   dependencies: FirecrawlRuntimeAdapterDependencies = {},
 ): PlatformAdapter {
-  // Each Luogu sync makes a single public practice-page scrape with its own
-  // one-shot claim; failures stop immediately and never select a replacement Key.
+  // Every actual scrape, including a rebuilt page, has its own one-shot claim.
+  // Claims are serialized so concurrent page fetches rotate distinct Keys cleanly
+  // without FOR UPDATE SKIP LOCKED contention, while scrapes run in parallel.
+  // A failed request stops the attempt; selecting again must never retry it.
+  let requestNumber = 0
+  let claimTail: Promise<void> = Promise.resolve()
+  const claimKey = async (signal?: AbortSignal) => {
+    const previous = claimTail
+    let release!: () => void
+    claimTail = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await previous
+    try {
+      signal?.throwIfAborted()
+      const operationId = dependencies.operationId
+        ? `${dependencies.operationId}:request:${++requestNumber}`
+        : null
+      const key = await (dependencies.selectKey ?? selectFirecrawlRuntimeKey)(
+        client,
+        'luogu',
+        operationId,
+      )
+      if (!key) throw missingRuntimeKey('luogu')
+      return key
+    } finally {
+      release()
+    }
+  }
+
+  const configuredConcurrency = Deno.env.get('LUOGU_PAGE_CONCURRENCY')?.trim()
+  const pageConcurrency =
+    dependencies.luoguPageConcurrency ??
+    (configuredConcurrency ? Number(configuredConcurrency) : DEFAULT_LUOGU_PAGE_CONCURRENCY)
+
   return createLuoguAdapter({
+    maxPages: Number(Deno.env.get('LUOGU_MAX_PAGES') ?? 100),
+    pageConcurrency,
+    pageDelayMs: pageConcurrency === 1 ? 300 : 0,
     transport: {
-      async fetchPracticePage(accountId, signal) {
-        signal?.throwIfAborted()
-        const key = await (dependencies.selectKey ?? selectFirecrawlRuntimeKey)(
-          client,
-          'luogu',
-          dependencies.operationId ?? null,
-        )
-        if (!key) throw missingRuntimeKey('luogu')
+      async fetchRecordPage(accountId, page, signal) {
+        const cookie =
+          dependencies.luoguCookie === undefined
+            ? Deno.env.get('LUOGU_COOKIE')?.trim()
+            : dependencies.luoguCookie?.trim()
+        const csrf =
+          dependencies.luoguCsrfToken === undefined
+            ? Deno.env.get('LUOGU_CSRF_TOKEN')?.trim()
+            : dependencies.luoguCsrfToken?.trim()
+        if (!cookie || !csrf) {
+          throw new HttpError('Luogu authentication is not configured', 'not_configured', false)
+        }
+        const key = await claimKey(signal)
         const transport = (dependencies.luoguTransportFactory ?? createFirecrawlLuoguTransport)(
           key.apiKey,
+          cookie,
+          csrf,
           key.apiUrl,
         )
         return (dependencies.observeOperation ?? observeFirecrawlOperation)(
           client,
           key,
           'luogu',
-          () => transport.fetchPracticePage(accountId, signal),
+          async () => {
+            try {
+              return await transport.fetchRecordPage(accountId, page, signal)
+            } catch (error) {
+              if (signal?.aborted && isLuoguPeerAbort(signal.reason)) {
+                throw signal.reason
+              }
+              throw error
+            }
+          },
         )
       },
     },
