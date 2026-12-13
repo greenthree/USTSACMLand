@@ -122,7 +122,7 @@ export async function readFirecrawlRuntimeKey(
 export function firecrawlKeyFailureCode(error: unknown): string | null {
   if (error instanceof HttpError) {
     const authTarget = error.details?.authTarget
-    if (authTarget === 'luogu') return null
+    if (authTarget === 'luogu' || authTarget === 'qoj') return null
     if (
       authTarget === 'firecrawl' &&
       (error.code === 'auth_required' || error.code === 'auth_expired')

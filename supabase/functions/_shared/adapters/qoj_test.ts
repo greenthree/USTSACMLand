@@ -22,6 +22,9 @@ interface QojTestState {
   responseStatus: number | null
   navigationError: string | null
   acceptedCount: number | null
+  loginPostStatus?: number | null
+  loginPostChallenge?: boolean
+  loginPostOutcome?: string | null
 }
 
 const SESSION_ID = '019f5b0f-c8fd-7258-b025-0faa184e529d'
@@ -848,3 +851,100 @@ Deno.test('QOJ adapter rejects invalid usernames before contacting the provider'
   equal(result.error.code, 'invalid_account')
   equal(called, false)
 })
+
+Deno.test(
+  'QOJ Firecrawl parser classifies a Cloudflare challenge on POST /login as source_unavailable',
+  () => {
+    throws(
+      () =>
+        parseFirecrawlQojAcceptedCount(
+          interactPayload('sample_user', 0, {
+            pathname: '/login',
+            profileUsername: null,
+            isLogin: true,
+            hasLogout: false,
+            failureStage: 'login_submit',
+            loginSubmitStep: 'observe_result',
+            loginPostStatus: 403,
+            loginPostChallenge: true,
+            loginPostOutcome: 'other',
+            acceptedCount: null,
+          }),
+          'sample_user',
+        ),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.code === 'source_unavailable' &&
+        error.retryable === true &&
+        error.message === 'QOJ returned an anti-bot challenge page' &&
+        error.details?.authTarget === 'qoj' &&
+        error.details?.loginPostStatus === 403 &&
+        error.details?.loginPostChallenge === true &&
+        error.details?.pathnameKind === 'login',
+    )
+  },
+)
+
+Deno.test(
+  'QOJ Firecrawl parser classifies a non-challenge HTTP 403 on POST /login without auth_expired',
+  () => {
+    throws(
+      () =>
+        parseFirecrawlQojAcceptedCount(
+          interactPayload('sample_user', 0, {
+            pathname: '/login',
+            profileUsername: null,
+            isLogin: true,
+            hasLogout: false,
+            failureStage: 'login_submit',
+            loginSubmitStep: 'observe_result',
+            loginPostStatus: 403,
+            loginPostChallenge: false,
+            loginPostOutcome: 'other',
+            acceptedCount: null,
+          }),
+          'sample_user',
+        ),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.code === 'source_unavailable' &&
+        error.retryable === false &&
+        error.status === 403 &&
+        error.message === 'QOJ login submission returned HTTP 403' &&
+        error.details?.authTarget === 'qoj' &&
+        error.details?.loginPostStatus === 403,
+    )
+  },
+)
+
+Deno.test(
+  'QOJ Firecrawl parser retains bounded login diagnostics when login fails without POST status',
+  () => {
+    throws(
+      () =>
+        parseFirecrawlQojAcceptedCount(
+          interactPayload('sample_user', 0, {
+            pathname: '/',
+            profileUsername: null,
+            isLogin: false,
+            hasLogout: false,
+            failureStage: 'login_submit',
+            loginSubmitStep: 'observe_result',
+            loginPostStatus: 200,
+            loginPostChallenge: false,
+            loginPostOutcome: 'ok',
+            acceptedCount: null,
+          }),
+          'sample_user',
+        ),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.code === 'auth_expired' &&
+        error.details?.isLogin === false &&
+        error.details?.hasLogout === false &&
+        error.details?.loginPostStatus === 200 &&
+        error.details?.loginPostOutcome === 'ok' &&
+        error.details?.pathnameKind === 'home',
+    )
+  },
+)
