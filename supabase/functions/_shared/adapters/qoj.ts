@@ -29,6 +29,9 @@ interface FirecrawlQojValue {
   responseStatus?: unknown
   navigationError?: unknown
   acceptedCount?: unknown
+  loginPostStatus?: unknown
+  loginPostChallenge?: unknown
+  loginPostOutcome?: unknown
 }
 
 export interface QojMetricsProvider {
@@ -60,7 +63,10 @@ function qojInteractCode(
   servicePassword: string,
 ): string {
   const targetUrl = `${ORIGIN}/user/profile/${encodeURIComponent(accountId)}?locale=en`
-  return String.raw`const inspect = async (
+  return String.raw`let loginPostStatus = null;
+  let loginPostChallenge = false;
+  let loginPostOutcome = null;
+  const inspect = async (
     responseStatus = null,
     failureStage = null,
     navigationError = null,
@@ -120,12 +126,37 @@ function qojInteractCode(
       responseStatus,
       navigationError,
       acceptedCount,
+      loginPostStatus,
+      loginPostChallenge,
+      loginPostOutcome,
     };
   };
 
   let loginFailureStage = 'login_navigation';
   let loginSubmitStep = null;
   let loginResponseStatus = null;
+  const onLoginResponse = async (response) => {
+    try {
+      const request = response.request();
+      if (request.method() !== 'POST') return;
+      const parsed = new URL(response.url());
+      if (parsed.origin !== ${JSON.stringify(ORIGIN)} || parsed.pathname.replace(/\/+$/, '') !== '/login') return;
+      loginPostStatus = response.status();
+      const headers = response.headers();
+      if (String(headers['cf-mitigated'] || '').toLowerCase() === 'challenge') {
+        loginPostChallenge = true;
+      }
+      const body = (await response.text().catch(() => '')).trim();
+      if (!loginPostChallenge && /\bJust a moment\b|\bChecking your browser\b|challenge-platform/i.test(body)) {
+        loginPostChallenge = true;
+      }
+      const knownOutcomes = ['ok', 'failed', 'banned', 'expired', 'secure', '2fa', 'pending_2fa'];
+      loginPostOutcome = knownOutcomes.includes(body) ? body : (body ? 'other' : null);
+    } catch {
+      // Passive observation only; never alter submission behavior.
+    }
+  };
+  page.on('response', onLoginResponse);
   try {
     const loginResponse = await page.goto(${JSON.stringify(`${ORIGIN}/login?locale=en`)}, {
       waitUntil: 'domcontentloaded',
@@ -164,6 +195,8 @@ function qojInteractCode(
       }
       if (
         loginState.challenge
+        || loginState.loginPostChallenge
+        || (typeof loginState.loginPostStatus === 'number' && loginState.loginPostStatus >= 400)
         || loginState.loginFailure
         || (!loginState.isLogin && loginState.hasLogout)
       ) {
@@ -171,11 +204,18 @@ function qojInteractCode(
       }
       await page.waitForTimeout(250);
     }
+    page.off('response', onLoginResponse);
     if (!loginState) {
       throw new Error('QOJ login result could not be observed');
     }
 
-    if (loginState.challenge || loginState.isLogin || !loginState.hasLogout) {
+    if (
+      loginState.challenge
+      || loginState.loginPostChallenge
+      || (typeof loginState.loginPostStatus === 'number' && loginState.loginPostStatus >= 400)
+      || loginState.isLogin
+      || !loginState.hasLogout
+    ) {
       process.stdout.write(${JSON.stringify(QOJ_RESULT_PREFIX)} + JSON.stringify(loginState) + '\n');
     } else {
       try {
@@ -236,7 +276,12 @@ function qojInteractCode(
         responseStatus: loginResponseStatus,
         navigationError,
         acceptedCount: null,
+        loginPostStatus,
+        loginPostChallenge,
+        loginPostOutcome,
       };
+    } finally {
+      page.off('response', onLoginResponse);
     }
     process.stdout.write(${JSON.stringify(QOJ_RESULT_PREFIX)} + JSON.stringify(loginFormState) + '\n');
   }
@@ -348,6 +393,16 @@ export function parseFirecrawlQojAcceptedCount(payload: unknown, accountId: stri
     'click_submit',
     'observe_result',
   ])
+  const allowedLoginPostOutcomes = new Set([
+    'ok',
+    'failed',
+    'banned',
+    'expired',
+    'secure',
+    '2fa',
+    'pending_2fa',
+    'other',
+  ])
   if (
     typeof value.pathname !== 'string' ||
     typeof value.isLogin !== 'boolean' ||
@@ -364,10 +419,31 @@ export function parseFirecrawlQojAcceptedCount(payload: unknown, accountId: stri
       (typeof value.loginSubmitStep !== 'string' ||
         !allowedLoginSubmitSteps.has(value.loginSubmitStep))) ||
     (value.responseStatus !== null && typeof value.responseStatus !== 'number') ||
-    (value.navigationError !== null && typeof value.navigationError !== 'string')
+    (value.navigationError !== null && typeof value.navigationError !== 'string') ||
+    (value.loginPostStatus !== undefined &&
+      value.loginPostStatus !== null &&
+      typeof value.loginPostStatus !== 'number') ||
+    (value.loginPostChallenge !== undefined && typeof value.loginPostChallenge !== 'boolean') ||
+    (value.loginPostOutcome !== undefined &&
+      value.loginPostOutcome !== null &&
+      (typeof value.loginPostOutcome !== 'string' ||
+        !allowedLoginPostOutcomes.has(value.loginPostOutcome)))
   ) {
     throw new HttpError('Firecrawl returned invalid QOJ page state', 'schema_changed', false)
   }
+
+  const loginPostStatus = typeof value.loginPostStatus === 'number' ? value.loginPostStatus : null
+  const loginPostChallenge = value.loginPostChallenge === true
+  const loginPostOutcome =
+    typeof value.loginPostOutcome === 'string' ? value.loginPostOutcome : null
+  const pathnameKind =
+    value.pathname === '/login'
+      ? 'login'
+      : value.pathname === '/'
+        ? 'home'
+        : value.pathname.startsWith('/user/profile/')
+          ? 'profile'
+          : 'other'
 
   const pageDiagnostics = {
     failureStage: value.failureStage,
@@ -376,24 +452,51 @@ export function parseFirecrawlQojAcceptedCount(payload: unknown, accountId: stri
     navigationError: value.navigationError,
   }
 
-  if (value.challenge) {
+  if (value.challenge || loginPostChallenge) {
     throw new HttpError(
       'QOJ returned an anti-bot challenge page',
       'source_unavailable',
       true,
       undefined,
       undefined,
-      pageDiagnostics,
+      {
+        ...pageDiagnostics,
+        authTarget: 'qoj',
+        loginPostStatus,
+        loginPostChallenge,
+        loginPostOutcome,
+        pathnameKind,
+      },
     )
   }
-  if (value.rateLimited) {
+  if (value.rateLimited || loginPostStatus === 429) {
+    throw new HttpError('QOJ rate limit was reached', 'rate_limited', true, 429, undefined, {
+      ...pageDiagnostics,
+      authTarget: 'qoj',
+      loginPostStatus,
+      loginPostChallenge,
+      loginPostOutcome,
+      pathnameKind,
+    })
+  }
+  if (loginPostStatus !== null && loginPostStatus >= 400) {
     throw new HttpError(
-      'QOJ rate limit was reached',
-      'rate_limited',
-      true,
-      429,
+      `QOJ login submission returned HTTP ${loginPostStatus}`,
+      'source_unavailable',
+      loginPostStatus >= 500,
+      loginPostStatus,
       undefined,
-      pageDiagnostics,
+      {
+        ...pageDiagnostics,
+        authTarget: 'qoj',
+        failureStage: value.failureStage ?? 'login_submit',
+        loginSubmitStep:
+          typeof value.loginSubmitStep === 'string' ? value.loginSubmitStep : 'observe_result',
+        loginPostStatus,
+        loginPostChallenge,
+        loginPostOutcome,
+        pathnameKind,
+      },
     )
   }
   if (value.fetchFailed) {
@@ -433,6 +536,13 @@ export function parseFirecrawlQojAcceptedCount(payload: unknown, accountId: stri
       failureStage: 'login_submit',
       loginSubmitStep:
         typeof value.loginSubmitStep === 'string' ? value.loginSubmitStep : 'observe_result',
+      isLogin: value.isLogin,
+      hasLogout: value.hasLogout,
+      loginFailure: value.loginFailure,
+      loginPostStatus,
+      loginPostChallenge,
+      loginPostOutcome,
+      pathnameKind,
     }
     if (value.loginFailure === 'session_expired') {
       throw new HttpError(
