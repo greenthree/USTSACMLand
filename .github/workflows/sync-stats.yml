@@ -52,7 +52,7 @@ jobs:
       SYNC_SCOPE: ${{ github.event_name == 'schedule' && 'platforms' || inputs.scope || 'all' }}
       SYNC_PLATFORM: ${{ inputs.platform || '' }}
       # Automatic QOJ cron is paused while Cloudflare blocks cloud-browser POST /login;
-      # manual workflow_dispatch (scope=platform/platforms/member) and `npm run sync:qoj:local` remain available.
+      # manual workflow_dispatch (scope=platform/platforms/member) and AdminSyncPage QOJ batch import remain available.
       SYNC_PLATFORMS: ${{ github.event.schedule == '0 11,23 * * *' && 'codeforces,nowcoder,luogu,atcoder' || github.event.schedule == '0 0 * * 2' && 'xcpc_elo' || inputs.platforms || '' }}
       SYNC_MEMBER_ID: ${{ inputs.member_id || '' }}
 

@@ -22,9 +22,9 @@ QOJ 可恢复失败与其他平台一致，最多进入一次持久队列重试�
 
 ## 一级备用：管理员手工统计
 
-出现凭据失效、Cloudflare、Firecrawl 限流或结构变化时，管理员可以在成员详情中手工录入 QOJ 题数和审计原因，或使用本地可见浏览器批量统计脚本 `npm run sync:qoj:local`（默认 `--dry-run` 预览，确认后 `--apply` 通过管理员鉴权调用 `admin_set_manual_platform_stats` 写入，浏览器会话在统计完成后立即销毁）。记录来源均为 `admin-manual/v1`，并在下一次成功自动同步后被最新自动值覆盖。
+出现凭据失效、Cloudflare、Firecrawl 限流或结构变化时，管理员可以在成员详情中手工录入 QOJ 题数和审计原因，或在管理后台「同步管理页（`AdminSyncPage`）」使用 **QOJ 浏览器批量导入**：管理员在自己正常登录的浏览器中读取已验证成员的 `Accepted problems` 题数并将结果粘贴回后台预览，再通过 `admin_set_manual_platform_stats` 审计通道批量写入。记录来源均为 `admin-manual/v1`，并在下一次成功自动同步后被最新自动值覆盖。
 
-手工录入是临时数据连续性方案，不绕过公开的新鲜度和来源标识，也不绕过任何 Cloudflare 反机器人校验，且不能由普通成员执行。当云端浏览器登录持续遭遇 Cloudflare 拦截时，可暂停周二自动 cron 中的 QOJ 调度，仅保留手动 `workflow_dispatch` 探活与本地脚本批量更新。
+手工录入与浏览器批量导入均为临时数据连续性方案，不绕过公开的新鲜度和来源标识，也不绕过任何 Cloudflare 反机器人校验或 Turnstile 登录验证，且不能由普通成员执行。当云端浏览器登录持续遭遇 Cloudflare 拦截时，可暂停周二自动 cron 中的 QOJ 调度，仅保留手动 `workflow_dispatch` 探活与后台批量导入。
 
 ## 二级备用：独立浏览器 Worker
 

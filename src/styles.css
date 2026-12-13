@@ -3497,6 +3497,116 @@ fieldset.form-section {
   white-space: nowrap;
 }
 
+.qoj-import-card {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.qoj-import-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.qoj-import-step-meta {
+  display: grid;
+  gap: 4px;
+}
+
+.qoj-import-step-meta strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.qoj-import-step-meta small,
+.qoj-import-footer small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.qoj-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.qoj-import-snippet-details {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--surface, #f8fafc);
+}
+
+.qoj-import-snippet-details summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.qoj-import-code {
+  margin: 10px 0 0;
+  padding: 12px;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 11px;
+  line-height: 1.45;
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 6px;
+}
+
+.qoj-import-field {
+  display: grid;
+  gap: 6px;
+}
+
+.qoj-import-field label {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.qoj-import-textarea,
+.qoj-import-note-input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-family: inherit;
+}
+
+.qoj-import-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical;
+}
+
+.qoj-import-textarea:focus,
+.qoj-import-note-input:focus {
+  outline: 0;
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(22, 121, 75, 0.1);
+}
+
+.qoj-import-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .sync-queue-panel {
   display: grid;
   gap: 14px;
