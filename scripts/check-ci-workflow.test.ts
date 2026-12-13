@@ -38,8 +38,8 @@ describe('CI workflow', () => {
         imageCleanupWorkflow,
       ),
     ).toEqual({
-      fileCount: 53,
-      assertionCount: 1279,
+      fileCount: 54,
+      assertionCount: 1292,
       releaseMigrationCount: 54,
     })
   })
