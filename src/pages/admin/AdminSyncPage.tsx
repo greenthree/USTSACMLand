@@ -6,6 +6,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { LoadingState } from '../../components/LoadingState'
 import { PlatformMark } from '../../components/PlatformMark'
 import { StatusBadge } from '../../components/StatusBadge'
+import { AdminQojBatchImportPanel } from '../../components/admin/AdminQojBatchImportPanel'
 import { mockMembers, mockSyncRuns } from '../../data/mock'
 import { useDialogFocus } from '../../hooks/useDialogFocus'
 import {
@@ -542,6 +543,8 @@ export function AdminSyncPage() {
               </div>
             </div>
           </section>
+
+          <AdminQojBatchImportPanel demo={demo} onImported={() => loadSyncData(false)} />
 
           <section className="sync-queue-panel" aria-labelledby="sync-queue-title">
             <div className="sync-section-heading">

@@ -36,7 +36,6 @@
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "sync:qoj:local": "node scripts/local-qoj-sync.mjs",
     "test": "vitest run",
     "test:db": "npx --yes supabase@2.109.1 test db supabase/tests --local",
     "test:e2e": "playwright test",
