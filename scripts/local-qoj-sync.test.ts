@@ -4,10 +4,14 @@ import {
   evaluateQojProfileSnapshot,
   extractQojProfileDetail,
   formatDiffSummary,
+  normalizeProxyUrl,
   parseAcceptedCountFromHeadings,
   parseCliArgs,
   parseDotEnv,
+  parseSupabaseStoredSession,
+  parseWindowsRegistryProxy,
   selectVerifiedQojTargets,
+  supabaseStorageKeyFromUrl,
 } from './local-qoj-sync.mjs'
 
 describe('local-qoj-sync', () => {
@@ -18,6 +22,9 @@ describe('local-qoj-sync', () => {
     expect(defaults.only).toBeNull()
     expect(defaults.delayMs).toBe(1500)
     expect(defaults.loginTimeoutSec).toBe(300)
+    expect(defaults.siteUrl).toBe('https://ustsacm.fun')
+    expect(defaults.proxy).toBeNull()
+    expect(defaults.noProxy).toBe(false)
 
     const applied = parseCliArgs([
       '--apply',
@@ -32,6 +39,10 @@ describe('local-qoj-sync', () => {
       '180',
       '--channel',
       'msedge',
+      '--site-url',
+      'https://ustsacm.fun/',
+      '--proxy',
+      '127.0.0.1:7890',
     ])
     expect(applied.apply).toBe(true)
     expect(applied.includeSuspended).toBe(true)
@@ -40,11 +51,66 @@ describe('local-qoj-sync', () => {
     expect(applied.delayMs).toBe(2000)
     expect(applied.loginTimeoutSec).toBe(180)
     expect(applied.channel).toBe('msedge')
+    expect(applied.siteUrl).toBe('https://ustsacm.fun')
+    expect(applied.proxy).toBe('http://127.0.0.1:7890')
+
+    expect(parseCliArgs(['--no-proxy']).noProxy).toBe(true)
 
     expect(() => parseCliArgs(['--delay-ms', '50'])).toThrow(/超出允许范围/)
     expect(() => parseCliArgs(['--channel', 'firefox'])).toThrow(/仅支持/)
     expect(() => parseCliArgs(['--only', 'bad user!'])).toThrow(/非法 QOJ 用户名/)
+    expect(() => parseCliArgs(['--site-url', 'http://example.com'])).toThrow(/HTTPS/)
+    expect(() => parseCliArgs(['--proxy', 'socks5://127.0.0.1:1080'])).toThrow(/代理地址/)
     expect(() => parseCliArgs(['--unknown'])).toThrow(/未知参数/)
+  })
+
+  it('normalizes proxy values and parses Windows Internet Settings registry output', () => {
+    expect(normalizeProxyUrl('127.0.0.1:7890')).toBe('http://127.0.0.1:7890')
+    expect(normalizeProxyUrl('http://127.0.0.1:7890/')).toBe('http://127.0.0.1:7890')
+    expect(normalizeProxyUrl('http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892')).toBe(
+      'http://127.0.0.1:7891',
+    )
+    expect(normalizeProxyUrl('socks=127.0.0.1:7892')).toBeNull()
+    expect(normalizeProxyUrl('')).toBeNull()
+
+    const enabledOutput = [
+      'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
+      '    ProxyEnable    REG_DWORD    0x1',
+      '    ProxyServer    REG_SZ    127.0.0.1:7890',
+    ].join('\r\n')
+    expect(parseWindowsRegistryProxy(enabledOutput)).toBe('http://127.0.0.1:7890')
+
+    const disabledOutput = [
+      '    ProxyEnable    REG_DWORD    0x0',
+      '    ProxyServer    REG_SZ    127.0.0.1:7890',
+    ].join('\r\n')
+    expect(parseWindowsRegistryProxy(disabledOutput)).toBeNull()
+  })
+
+  it('derives Supabase storage key and extracts stored browser auth session', () => {
+    expect(supabaseStorageKeyFromUrl('https://qzggoqdmsvktrtnjislw.supabase.co')).toBe(
+      'sb-qzggoqdmsvktrtnjislw-auth-token',
+    )
+    expect(
+      parseSupabaseStoredSession(
+        JSON.stringify({ access_token: 'tok-access', refresh_token: 'tok-refresh' }),
+      ),
+    ).toEqual({
+      accessToken: 'tok-access',
+      refreshToken: 'tok-refresh',
+    })
+    expect(
+      parseSupabaseStoredSession(
+        JSON.stringify({
+          currentSession: { access_token: 'tok-a2', refresh_token: 'tok-r2' },
+        }),
+      ),
+    ).toEqual({
+      accessToken: 'tok-a2',
+      refreshToken: 'tok-r2',
+    })
+    expect(parseSupabaseStoredSession('not-json')).toBeNull()
+    expect(parseSupabaseStoredSession(JSON.stringify({ access_token: '' }))).toBeNull()
   })
 
   it('parses .env key-value pairs cleanly', () => {

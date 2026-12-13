@@ -1,11 +1,12 @@
 #!/usr/bin/env node
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import { chromium } from '@playwright/test'
 
+const DEFAULT_SITE_URL = 'https://ustsacm.fun'
 const QOJ_ORIGIN = 'https://qoj.ac'
 const QOJ_USERNAME_PATTERN = /^[A-Za-z0-9_.-]{1,50}$/
 const ACCEPTED_HEADING_PATTERN = /^Accepted\s+problems\s*[:：]\s*([\d,]+)\s+problems?\b/i
@@ -19,6 +20,7 @@ const MAX_LOGIN_TIMEOUT_SEC = 900
 const CHALLENGE_WAIT_TIMEOUT_MS = 120_000
 const WRITE_BATCH_LIMIT = 25
 const WRITE_BATCH_COOLDOWN_MS = 61_000
+const PROXY_BOOTSTRAP_ENV = 'LOCAL_QOJ_SYNC_PROXY_BOOTSTRAPPED'
 
 export function parseDotEnv(content) {
   const result = {}
@@ -51,6 +53,100 @@ export function loadLocalEnvFiles(cwd = process.cwd()) {
   return merged
 }
 
+export function normalizeProxyUrl(rawProxy) {
+  if (typeof rawProxy !== 'string') return null
+  let candidate = rawProxy.trim()
+  if (!candidate) return null
+
+  // Windows Internet Settings may encode per-protocol entries like:
+  // "http=127.0.0.1:7890;https=127.0.0.1:7890;socks=127.0.0.1:7891"
+  if (candidate.includes('=')) {
+    const entries = new Map()
+    for (const segment of candidate.split(';')) {
+      const eq = segment.indexOf('=')
+      if (eq <= 0) continue
+      const scheme = segment.slice(0, eq).trim().toLowerCase()
+      const target = segment.slice(eq + 1).trim()
+      if (scheme && target) entries.set(scheme, target)
+    }
+    candidate = entries.get('https') || entries.get('http') || ''
+    if (!candidate) return null
+  }
+
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate)) {
+    candidate = `http://${candidate}`
+  }
+
+  try {
+    const parsed = new URL(candidate)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    if (!parsed.hostname) return null
+    return parsed.origin
+  } catch {
+    return null
+  }
+}
+
+export function parseWindowsRegistryProxy(regOutput) {
+  if (typeof regOutput !== 'string' || !regOutput) return null
+  const enabledMatch = regOutput.match(/^\s*ProxyEnable\s+REG_DWORD\s+(0x[0-9a-fA-F]+|\d+)/m)
+  if (!enabledMatch) return null
+  const enabledValue = Number.parseInt(enabledMatch[1], enabledMatch[1].startsWith('0x') ? 16 : 10)
+  if (enabledValue !== 1) return null
+
+  const serverMatch = regOutput.match(/^\s*ProxyServer\s+REG_SZ\s+(.+)$/m)
+  if (!serverMatch) return null
+  return normalizeProxyUrl(serverMatch[1])
+}
+
+function detectWindowsSystemProxy() {
+  if (process.platform !== 'win32') return null
+  try {
+    const output = execFileSync(
+      'reg',
+      ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
+    )
+    return parseWindowsRegistryProxy(output)
+  } catch {
+    return null
+  }
+}
+
+export function supabaseStorageKeyFromUrl(supabaseUrl) {
+  const parsed = new URL(supabaseUrl)
+  const projectRef = parsed.hostname.split('.')[0]
+  if (!projectRef) {
+    throw new Error(`无法从 Supabase URL 解析项目标识：${supabaseUrl}`)
+  }
+  return `sb-${projectRef}-auth-token`
+}
+
+export function parseSupabaseStoredSession(rawValue) {
+  if (typeof rawValue !== 'string' || !rawValue.trim()) return null
+  try {
+    const parsed = JSON.parse(rawValue)
+    const session =
+      parsed && typeof parsed === 'object' && parsed.currentSession ? parsed.currentSession : parsed
+    if (
+      session &&
+      typeof session === 'object' &&
+      typeof session.access_token === 'string' &&
+      session.access_token.length > 0 &&
+      typeof session.refresh_token === 'string' &&
+      session.refresh_token.length > 0
+    ) {
+      return {
+        accessToken: session.access_token,
+        refreshToken: session.refresh_token,
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 function parsePositiveIntOption(flag, rawValue, min, max) {
   if (!rawValue || !/^\d+$/.test(rawValue)) {
     throw new Error(`${flag} 需要传入整数（范围 ${min}..${max}）。`)
@@ -60,6 +156,24 @@ function parsePositiveIntOption(flag, rawValue, min, max) {
     throw new Error(`${flag} 超出允许范围（${min}..${max}）：${rawValue}`)
   }
   return parsed
+}
+
+function normalizeSiteUrl(rawValue) {
+  const trimmed = (rawValue ?? '').trim().replace(/\/+$/, '')
+  if (!trimmed) throw new Error('--site-url 不能为空。')
+  let parsed
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    throw new Error(`--site-url 不是合法 URL：${rawValue}`)
+  }
+  const isLocalHttp =
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+  if (parsed.protocol !== 'https:' && !isLocalHttp) {
+    throw new Error('--site-url 仅允许 HTTPS 地址或本机 localhost。')
+  }
+  return parsed.origin
 }
 
 export function parseCliArgs(argv) {
@@ -72,6 +186,9 @@ export function parseCliArgs(argv) {
     delayMs: DEFAULT_DELAY_MS,
     loginTimeoutSec: DEFAULT_LOGIN_TIMEOUT_SEC,
     channel: null,
+    siteUrl: DEFAULT_SITE_URL,
+    proxy: null,
+    noProxy: false,
     supabaseUrl: null,
     supabaseAnonKey: null,
   }
@@ -142,6 +259,19 @@ export function parseCliArgs(argv) {
         options.channel = value
         break
       }
+      case '--site-url':
+        options.siteUrl = normalizeSiteUrl(argv[++i])
+        break
+      case '--proxy': {
+        const normalized = normalizeProxyUrl(argv[++i] ?? '')
+        if (!normalized)
+          throw new Error('--proxy 需要合法的 HTTP(S) 代理地址，例如 http://127.0.0.1:7890。')
+        options.proxy = normalized
+        break
+      }
+      case '--no-proxy':
+        options.noProxy = true
+        break
       case '--url': {
         const value = (argv[++i] ?? '').trim()
         if (!value) throw new Error('--url 不能为空。')
@@ -336,7 +466,7 @@ function printHelp() {
   console.log(`本地 QOJ 过题数统计与上传脚本（复用管理员 manual stats 审计通道）
 
 用法：
-  npm run sync:qoj:local -- [选项]
+  node scripts/local-qoj-sync.mjs [选项]
 
 选项：
   --dry-run                默认模式：仅在本地浏览器统计并打印差异预览，不写入数据库
@@ -345,76 +475,57 @@ function printHelp() {
   --include-suspended      包含已停用成员的已验证 QOJ 账号（默认仅同步已审核活跃成员）
   --note <文本>            审计备注（1-500 字符，默认：${DEFAULT_NOTE}）
   --delay-ms <毫秒>        每个主页之间的访问间隔（默认 ${DEFAULT_DELAY_MS}，范围 ${MIN_DELAY_MS}..${MAX_DELAY_MS}）
-  --login-timeout-sec <秒> 等待手动登录 QOJ 的最长秒数（默认 ${DEFAULT_LOGIN_TIMEOUT_SEC}）
+  --login-timeout-sec <秒> 等待手动登录的最长秒数（默认 ${DEFAULT_LOGIN_TIMEOUT_SEC}）
   --channel <浏览器>       指定浏览器通道（chrome / msedge / chromium），默认自动探测
+  --site-url <站点 URL>    站点管理员登录地址前缀（默认 ${DEFAULT_SITE_URL}）
+  --proxy <代理 URL>       显式指定 HTTP(S) 代理（默认自动读取环境变量或 Windows 系统代理）
+  --no-proxy               禁用自动代理检测，强制直连
   --url <Supabase URL>     覆盖 VITE_SUPABASE_URL
   --anon-key <Anon Key>    覆盖 VITE_SUPABASE_ANON_KEY
   -h, --help               显示此帮助信息
 
 环境变量（自动读取 .env / .env.local）：
   VITE_SUPABASE_URL        Supabase 项目 URL
-  VITE_SUPABASE_ANON_KEY   Supabase 公开 Anon Key（无需 service_role key）
-  ADMIN_EMAIL              可选：管理员登录邮箱（不设置则终端交互输入）
-  ADMIN_PASSWORD           可选：管理员登录密码（不设置则终端掩码交互输入）`)
+  VITE_SUPABASE_ANON_KEY   Supabase 公开 Anon Key（无需 service_role key）`)
 }
 
-async function promptLine(question) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  try {
-    return (await rl.question(question)).trim()
-  } finally {
-    rl.close()
+async function maybeBootstrapProxy(options) {
+  if (options.noProxy || process.env[PROXY_BOOTSTRAP_ENV] === '1') {
+    return false
   }
-}
+  const envProxy = normalizeProxyUrl(
+    process.env.HTTPS_PROXY ||
+      process.env.https_proxy ||
+      process.env.HTTP_PROXY ||
+      process.env.http_proxy ||
+      '',
+  )
+  const detectedProxy = options.proxy || envProxy || detectWindowsSystemProxy()
+  if (!detectedProxy) return false
 
-async function promptPassword(question) {
-  if (!process.stdin.isTTY) {
-    return promptLine(question)
-  }
-  return new Promise((resolvePassword, rejectPassword) => {
-    const stdin = process.stdin
-    const stdout = process.stdout
-    stdout.write(question)
-    const wasRaw = Boolean(stdin.isRaw)
-    stdin.setRawMode(true)
-    stdin.resume()
-    let buffer = ''
+  const alreadyConfigured =
+    process.env.NODE_USE_ENV_PROXY === '1' &&
+    normalizeProxyUrl(process.env.HTTPS_PROXY || '') === detectedProxy
 
-    const cleanup = () => {
-      stdin.removeListener('data', onData)
-      stdin.setRawMode(wasRaw)
-      stdin.pause()
-    }
+  if (alreadyConfigured) return false
 
-    const onData = (chunk) => {
-      const text = chunk.toString('utf8')
-      for (const ch of text) {
-        if (ch === '\r' || ch === '\n') {
-          cleanup()
-          stdout.write('\n')
-          resolvePassword(buffer)
-          return
-        }
-        if (ch === '\u0003') {
-          cleanup()
-          stdout.write('\n')
-          rejectPassword(new Error('已取消输入'))
-          return
-        }
-        if (ch === '\u007f' || ch === '\b') {
-          if (buffer.length > 0) {
-            buffer = buffer.slice(0, -1)
-            stdout.write('\b \b')
-          }
-          continue
-        }
-        buffer += ch
-        stdout.write('*')
-      }
-    }
-
-    stdin.on('data', onData)
+  console.log(`已自动检测到代理 ${detectedProxy}，启用 Node 代理透传后启动...`)
+  const exitCode = await new Promise((resolveExit, rejectExit) => {
+    const child = spawn(process.execPath, process.argv.slice(1), {
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        NODE_USE_ENV_PROXY: '1',
+        HTTPS_PROXY: detectedProxy,
+        HTTP_PROXY: detectedProxy,
+        [PROXY_BOOTSTRAP_ENV]: '1',
+      },
+    })
+    child.on('error', rejectExit)
+    child.on('close', (code) => resolveExit(code ?? 1))
   })
+  process.exitCode = exitCode
+  return true
 }
 
 async function inspectQojPage(page, responseStatus = null) {
@@ -486,10 +597,53 @@ async function launchVisibleBrowser(preferredChannel) {
   )
 }
 
-async function waitForManualLogin(page, timeoutSec) {
-  console.log('\n已在本地打开临时浏览器（关闭后自动销毁 Cookie）。')
+async function waitForSiteAdminSession(browser, siteUrl, storageKey, timeoutSec) {
+  const context = await browser.newContext({ locale: 'zh-CN' })
+  try {
+    const page = await context.newPage()
+    await page.goto(`${siteUrl}/login`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    })
+
+    console.log('\n步骤 1/2：已在本地打开临时浏览器（任务结束后自动登出并销毁会话）。')
+    console.log(`请在浏览器窗口中登录站点管理员账号（${siteUrl}/login）并完成 Turnstile 验证。`)
+    console.log(`登录成功后脚本会自动继续（最长等待 ${timeoutSec} 秒）...\n`)
+
+    const deadline = Date.now() + timeoutSec * 1000
+    while (Date.now() < deadline) {
+      if (page.isClosed()) {
+        throw new Error('浏览器窗口已被关闭，终止统计。')
+      }
+      try {
+        const currentUrl = new URL(page.url())
+        if (currentUrl.origin === siteUrl) {
+          const rawSession = await page.evaluate(
+            (key) => window.localStorage.getItem(key),
+            storageKey,
+          )
+          const session = parseSupabaseStoredSession(rawSession)
+          if (session) {
+            console.log('已获取到站点管理员临时会话，正在校验权限并读取 QOJ 成员列表...')
+            return session
+          }
+        }
+      } catch {
+        // Page navigation in progress; wait and inspect again.
+      }
+      await page.waitForTimeout(500)
+    }
+
+    throw new Error(`等待站点管理员登录超时（超过 ${timeoutSec} 秒）。`)
+  } finally {
+    await context.close()
+  }
+}
+
+async function waitForQojManualLogin(page, timeoutSec) {
+  console.log('\n步骤 2/2：已在独立临时浏览器上下文中打开 QOJ 登录页。')
   console.log('请在浏览器窗口中登录 QOJ 专用服务账号；如出现 Cloudflare 验证请手动完成。')
-  console.log(`登录成功并出现 Logout 后脚本会自动继续（最长等待 ${timeoutSec} 秒）...\n`)
+  console.log(`登录成功并出现 Logout 后脚本会自动开始统计（最长等待 ${timeoutSec} 秒）...\n`)
 
   const deadline = Date.now() + timeoutSec * 1000
   while (Date.now() < deadline) {
@@ -548,6 +702,10 @@ async function main() {
     return
   }
 
+  if (await maybeBootstrapProxy(options)) {
+    return
+  }
+
   const fileEnv = loadLocalEnvFiles()
   const supabaseUrl =
     options.supabaseUrl ||
@@ -568,27 +726,28 @@ async function main() {
     )
   }
 
-  const adminEmail =
-    process.env.ADMIN_EMAIL?.trim() || (await promptLine('请输入站点管理员登录邮箱: '))
-  const adminPassword =
-    process.env.ADMIN_PASSWORD || (await promptPassword('请输入站点管理员登录密码: '))
-  if (!adminEmail || !adminPassword) {
-    throw new Error('管理员邮箱与密码不能为空。')
-  }
-
+  const storageKey = supabaseStorageKeyFromUrl(supabaseUrl)
   const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
+  let signedIn = false
+  const browser = await launchVisibleBrowser(options.channel)
   try {
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: adminEmail,
-      password: adminPassword,
+    const adminSession = await waitForSiteAdminSession(
+      browser,
+      options.siteUrl,
+      storageKey,
+      options.loginTimeoutSec,
+    )
+    const { error: sessionError } = await supabase.auth.setSession({
+      access_token: adminSession.accessToken,
+      refresh_token: adminSession.refreshToken,
     })
-    if (signInError) {
-      throw new Error(`管理员登录失败：${signInError.message}`)
+    if (sessionError) {
+      throw new Error(`初始化管理员会话失败：${sessionError.message}`)
     }
-    console.log('管理员鉴权成功，正在读取已验证的 QOJ 成员列表...')
+    signedIn = true
 
     const [membersRes, accountsRes] = await Promise.all([
       supabase.rpc('admin_list_members'),
@@ -630,72 +789,69 @@ async function main() {
     )
 
     const results = []
-    const browser = await launchVisibleBrowser(options.channel)
+    const qojContext = await browser.newContext({ locale: 'en-US' })
     try {
-      const context = await browser.newContext({ locale: 'en-US' })
-      try {
-        const page = await context.newPage()
-        await page.goto(`${QOJ_ORIGIN}/login?locale=en`, {
-          waitUntil: 'domcontentloaded',
-          timeout: 30_000,
-        })
-        await waitForManualLogin(page, options.loginTimeoutSec)
+      const page = await qojContext.newPage()
+      await page.goto(`${QOJ_ORIGIN}/login?locale=en`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      })
+      await waitForQojManualLogin(page, options.loginTimeoutSec)
 
-        for (let index = 0; index < targets.length; index += 1) {
-          const target = targets[index]
-          const profileUrl = `${QOJ_ORIGIN}/user/profile/${encodeURIComponent(target.externalId)}?locale=en`
-          console.log(`[${index + 1}/${targets.length}] 正在读取 ${target.externalId} ...`)
+      for (let index = 0; index < targets.length; index += 1) {
+        const target = targets[index]
+        const profileUrl = `${QOJ_ORIGIN}/user/profile/${encodeURIComponent(target.externalId)}?locale=en`
+        console.log(`[${index + 1}/${targets.length}] 正在读取 ${target.externalId} ...`)
 
-          try {
-            const response = await page.goto(profileUrl, {
-              waitUntil: 'domcontentloaded',
-              timeout: 30_000,
+        try {
+          const response = await page.goto(profileUrl, {
+            waitUntil: 'domcontentloaded',
+            timeout: 30_000,
+          })
+          await page.waitForTimeout(500)
+          const initialState = await inspectQojPage(page, response ? response.status() : null)
+          const finalState = await waitIfProfileChallenged(page, target.externalId, initialState)
+          const evaluated = evaluateQojProfileSnapshot(finalState, target.externalId)
+
+          if (evaluated.ok) {
+            results.push({
+              ...target,
+              ok: true,
+              observedCount: evaluated.acceptedCount,
+              observedAt: new Date().toISOString(),
+              message: null,
+              uploadStatus: null,
             })
-            await page.waitForTimeout(500)
-            const initialState = await inspectQojPage(page, response ? response.status() : null)
-            const finalState = await waitIfProfileChallenged(page, target.externalId, initialState)
-            const evaluated = evaluateQojProfileSnapshot(finalState, target.externalId)
-
-            if (evaluated.ok) {
-              results.push({
-                ...target,
-                ok: true,
-                observedCount: evaluated.acceptedCount,
-                observedAt: new Date().toISOString(),
-                message: null,
-                uploadStatus: null,
-              })
-            } else {
-              results.push({
-                ...target,
-                ok: false,
-                observedCount: null,
-                observedAt: null,
-                message: evaluated.message,
-                uploadStatus: null,
-              })
-            }
-          } catch (error) {
+          } else {
             results.push({
               ...target,
               ok: false,
               observedCount: null,
               observedAt: null,
-              message: error instanceof Error ? error.message : '页面读取失败',
+              message: evaluated.message,
               uploadStatus: null,
             })
           }
-
-          if (index < targets.length - 1) {
-            await sleep(options.delayMs)
-          }
+        } catch (error) {
+          results.push({
+            ...target,
+            ok: false,
+            observedCount: null,
+            observedAt: null,
+            message: error instanceof Error ? error.message : '页面读取失败',
+            uploadStatus: null,
+          })
         }
-      } finally {
-        await context.close()
+
+        if (index < targets.length - 1) {
+          await sleep(options.delayMs)
+        }
       }
     } finally {
-      await browser.close()
+      await qojContext.close()
     }
+
+    await browser.close()
 
     if (!options.apply) {
       console.log(formatDiffSummary(results))
@@ -705,7 +861,7 @@ async function main() {
         `\n预览完成：可上传 ${readyCount} 条，读取失败 ${failedCount} 条（未写入数据库）。`,
       )
       console.log('确认无误后，请加上 --apply 重新执行以正式上传：')
-      console.log('  npm run sync:qoj:local -- --apply')
+      console.log('  node scripts/local-qoj-sync.mjs --apply')
       return
     }
 
@@ -754,7 +910,12 @@ async function main() {
       process.exitCode = 1
     }
   } finally {
-    await supabase.auth.signOut().catch(() => {})
+    if (browser.isConnected()) {
+      await browser.close().catch(() => {})
+    }
+    if (signedIn) {
+      await supabase.auth.signOut().catch(() => {})
+    }
   }
 }
 
@@ -764,6 +925,6 @@ const isMain =
 if (isMain) {
   main().catch((error) => {
     console.error(`执行失败：${error instanceof Error ? error.message : String(error)}`)
-    process.exit(1)
+    process.exitCode = 1
   })
 }
